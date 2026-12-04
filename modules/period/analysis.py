@@ -12,11 +12,26 @@ import plotly.graph_objects as go
 
 from core import catalog, data, plotting, stats
 from core.contract import Check, Result
+from modules.profile import filters
 
 HALF = 0.4            # d, half-width of the parabola window; gives the smallest O - C scatter (notebooks/A/step3)
 SEARCH = 1.0          # d, a brightening must peak this close to its expected time
 QUIET = (0.2, 0.4)    # |phase| range of the quiet level
 MIN_COVERAGE = 0.8    # share of the parabola window that must contain data
+
+
+def load_sap():
+    """Raw SAP flux (the plain sum of the pixels around the star) of Kepler and TESS, cleaned with the filters
+    of module profile: no empty points, no bad NASA quality flags, each quarter / sector divided by its quiet
+    level, no single-point outliers. Not PDCSAP: NASA's correction distorts the brightenings, most of all in TESS.
+    """
+    raw = data.load_raw_sap()
+    period, t0 = catalog.EPHEMERIS["period"], catalog.EPHEMERIS["t0"]
+    lc, _ = filters.drop_empty(raw)
+    lc, _ = filters.drop_bad_quality(lc)
+    lc = filters.normalise_segments(lc, period, t0)
+    lc, _ = filters.drop_outliers(lc, period, t0)
+    return lc
 
 
 def comb_period(freq, power, n_harm=20):
@@ -184,20 +199,21 @@ def explain(res, n_used, amp, scatter, amp_s, p_comb):
             f"During a brightening the star gets {amp * 100:.2f}% brighter in the data of the Kepler space telescope, and the typical "
             f"difference from one brightening to the next is {scatter * 100:.2f}%.")
     if len(amp_s):
-        text += (f" TESS, a later space telescope, caught only {len(amp_s)} brightenings, from {amp_s.min() * 100:.2f}% to "
-                 f"{amp_s.max() * 100:.2f}%: we think this spread comes mostly from the data processing, not from the star, "
-                 "so our answer uses Kepler.")
+        text += (f" TESS, a later space telescope that sees redder light, shows {np.median(amp_s) * 100:.2f}% "
+                 f"({len(amp_s)} brightenings, from {amp_s.min() * 100:.2f}% to {amp_s.max() * 100:.2f}%): part of the difference "
+                 "comes from data processing, and part may be real, because heating changes red light less than blue, "
+                 "but that is a hypothesis.")
     return text
 
 
 def analyze(lc=None, ephemeris=None) -> Result:
-    """lc=None -> core.data.load_all(); ephemeris=None -> core.catalog.EPHEMERIS.
+    """lc=None -> load_sap(); ephemeris=None -> core.catalog.EPHEMERIS.
 
     The input ephemeris is used only to mask brightenings in detrend() and to number them.
     """
     if lc is None:
-        lc = data.load_all()
-    eph = ephemeris or catalog.EPHEMERIS          # read after loading: load_all() fills in t0
+        lc = load_sap()
+    eph = ephemeris or catalog.EPHEMERIS          # read after loading: the loader fills in t0
     lc = data.detrend(lc, eph["period"], eph["t0"])
 
     # Method 1: periodogram of Kepler
@@ -220,7 +236,7 @@ def analyze(lc=None, ephemeris=None) -> Result:
         "period": (float(res["period"]), "d"),
         "period_err": (float(res["period_err"]), "d"),
         "t0": (float(res["t0"]), "BJD"),
-        "amplitude": (amp, "fraction"),           # = Kepler: only 4 TESS brightenings, distorted by processing
+        "amplitude": (amp, "fraction"),           # = Kepler: TESS has only 4 brightenings and sees another colour
         "amplitude_scatter": (scatter, "fraction"),
         "amplitude_kepler": (amp, "fraction"),
         "amplitude_tess": (amp_tess, "fraction"),
