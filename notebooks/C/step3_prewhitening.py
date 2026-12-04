@@ -50,12 +50,14 @@ def noise_curve(freq, amp, half=NOISE_HALF):
     """Mean amplitude within +-half (1/d) of every frequency (a running mean).
     The noise is NOT the same everywhere: at low frequencies (periods of days) slow instrumental
     drift makes it ~5-7 ppm, at high frequencies it is ~0.7 ppm. So a peak is judged against
-    its own neighbourhood. Near the ends of the range the window is just cut shorter."""
+    its own neighbourhood. Near the ends of the range the window is just cut shorter.
+    Sum over a window = difference of two cumulative sums (same result as np.convolve with a
+    window of ones, ~300x faster for our 29 000-point window)."""
     w = int(round(half / (freq[1] - freq[0])))
-    kernel = np.ones(2 * w + 1)
-    total = np.convolve(amp, kernel, mode="same")                  # sum of amplitudes in the window
-    count = np.convolve(np.ones_like(amp), kernel, mode="same")    # how many points were summed
-    return total / count
+    csum = np.concatenate([[0.0], np.cumsum(amp)])
+    i = np.arange(amp.size)
+    lo, hi = np.clip(i - w, 0, amp.size), np.clip(i + w + 1, 0, amp.size)
+    return (csum[hi] - csum[lo]) / (hi - lo)                       # window sum / number of points
 
 
 # %% The loop

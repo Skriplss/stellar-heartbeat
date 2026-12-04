@@ -6,14 +6,20 @@ Things in `core/` that module C needs. We do not edit `core/` ourselves (CLAUDE.
 
 1. **`core.catalog.PERIOD_ERR = 0.0003`** (d, Welsh et al. 2011, Table 2: P = 41.8050 ± 0.0003).
    Steps 4 and 5 need it for the error of n = f / f_orb. For now it is typed in `step4_harmonic_test.py`.
-2. **`core.plotting` helpers** (the notebooks use `plotly.graph_objects` directly for now):
+2. **`core.plotting` helpers.** For now the notebooks use `plotly.graph_objects` directly, and
+   `modules/tides/analysis.py` has one small `_add_line(fig, x, y, name, color)` marked TODO: swap it
+   for your helper. Needed:
    - lines over a light curve: the two-mode model and the beat envelope (step 5, figure 3 of the task);
    - several periodograms on one axis: Kepler and one TESS sector over each other (step 6, figure 4);
    - points with error bars: distance of each mode to the nearest integer harmonic (step 4, optional).
-3. **Runtime.** Steps 1-4 take ~5 min on the full Kepler data (prewhitening finds ~130 peaks, then one
-   joint fit of ~110 sinusoids). `analyze()` will need a cache of the mode table, or the app will wait
-   5 min. Where should module results be cached: `cache/`?
+3. **Runtime.** `analyze()` takes ~3 min on the full Kepler data (two prewhitening passes find
+   ~130 peaks, then a joint fit of ~110 sinusoids, twice). The app's `st.cache_data` keeps it for
+   the session, but the first open of the tab waits. A disk cache (e.g. in `cache/`) would help:
+   your call where and how.
 4. **`.idea/` files are staged in the git index** on `main` (PyCharm). Suggest adding `.idea/` to `.gitignore`.
+5. **Units in `Result.numbers`.** We give `beat_amplitude` as `(0.102, "%")` (the
+   summary tab prints numbers as they are). If A gives the brightening `amplitude` as a fraction,
+   the summary line mixes units; let us agree on one.
 
 ## Deviations from `tasks/task_C_tides.md`, with reasons
 
@@ -37,6 +43,7 @@ Things in `core/` that module C needs. We do not edit `core/` ourselves (CLAUDE.
 | f2 | 2.176805 1/d (n = 91.0013) | 2.17680 ± 0.001 | ok |
 | beat amplitude 2(A1 + A2) | 1025 ppm = 0.10% | ~0.1% ± 30% | ok |
 | modes with S/N > 7 | 23 (n ≥ 30) | ~30 ± 10 | ok |
+| beat period = orbital period | 41.754 d | 41.805 d ± 1% | ok |
 
 The catalog count includes modes down to n = 22 and comes from 322 d of data with an unstated S/N
 definition. Below n ≈ 20 our list also has slow instrumental drift (periods of ~200 d), so we count
