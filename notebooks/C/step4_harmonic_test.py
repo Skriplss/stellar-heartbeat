@@ -19,9 +19,9 @@ from scipy.optimize import curve_fit
 from scipy.stats import binom, poisson
 
 from core import catalog, plotting, stats
-from notebooks.C.step1_remove_brightening import F_ORB, PERIOD, resid, t
+from notebooks.C.step1_remove_brightening import F_ORB, PERIOD
 from notebooks.C.step2_periodogram import amplitude_spectrum
-from notebooks.C.step3_prewhitening import SN_STOP, T_MID, T_SPAN, noise_curve, table
+from notebooks.C.step3_prewhitening import SN_STOP, T_MID, T_SPAN, noise_curve, resid, t, table
 
 PERIOD_ERR = 0.0003     # d, Welsh et al. 2011, Table 2: P = 41.8050 +- 0.0003 d
 N_SIGMA = 3             # strict test: within 3 sigma of an integer
@@ -80,10 +80,9 @@ left = resid - many_sinusoids(t, *popt)
 print(f"{K} sinusoids fitted together; scatter left: std {np.std(left) * 1e6:.0f} ppm, "
       f"MAD sigma {stats.mad_sigma(left) * 1e6:.0f} ppm")
 
-# Outliers. std >> MAD sigma: a few whole periastron passages (orbits 1-2 in Q2, orbit 33 in Q16)
-# are off by ~1000-2000 ppm, probably light of the saturated star leaking out of the aperture.
-# core.data keeps points near the brightening on purpose, so we drop them here, by MAD
-# (CLAUDE.md: by MAD, not by hand), and fit again. Otherwise every error bar is ~2.6x too large.
+# Outliers. Step 3 already dropped the big ones (whole periastron passages off by ~1000-2000 ppm,
+# light of the saturated star leaking out of the aperture). Against the better joint model a few
+# more may stand out; same rule, by MAD (CLAUDE.md: by MAD, not by hand), then fit again.
 keep = np.abs(left) < OUTLIER_CUT * stats.mad_sigma(left)
 print(f"dropped {int((~keep).sum())} points beyond {OUTLIER_CUT} MAD sigma ({(~keep).mean():.1%})")
 t_fit, y_fit = t[keep], resid[keep]

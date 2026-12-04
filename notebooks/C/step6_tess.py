@@ -22,8 +22,8 @@ from astropy import units as u
 from scipy.signal import find_peaks
 
 from core import catalog, data, orbit, plotting
-from notebooks.C.step1_remove_brightening import (F_ORB, I_FIXED, OMEGA_FIXED, PERIOD, e_fit, resid,
-                                                  t, tp_fit)
+from notebooks.C.step1_remove_brightening import F_ORB, I_FIXED, OMEGA_FIXED, PERIOD, e_fit, tp_fit
+from notebooks.C.step3_prewhitening import resid, t      # Kepler without outliers
 from notebooks.C.step2_periodogram import amplitude_spectrum
 from notebooks.C.step4_harmonic_test import modes
 

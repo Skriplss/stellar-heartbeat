@@ -28,7 +28,8 @@ if USE_SYNTHETIC:
     df, truth = make_koi54_like(seed=0)
     t0 = truth["t0"]     # synthetic: we know where the brightening is
 else:
-    df = data.load_kepler()          # Kepler only: 4 years, fine frequency resolution
+    df = data.load_all()             # as the module will: everything through core.data ...
+    df = df[df.mission == "Kepler"]  # ... then Kepler only: 4 years, fine frequency resolution
     t0 = catalog.EPHEMERIS["t0"]     # measured by core.data on the first load
     truth = None
 

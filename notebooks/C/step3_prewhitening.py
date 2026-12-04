@@ -9,19 +9,21 @@ data). If we just took all the high peaks, we would count shadows as oscillation
   3. subtract it from the data -> the peak AND its shadows disappear
   4. new spectrum; S/N = amplitude / mean noise around it (within +-1 1/d)
   5. repeat until S/N < 4 (Breger et al. 1993): below that a peak may be just noise
+Done twice: pass 1 finds the modes, then outliers are dropped by MAD, pass 2 runs on clean data.
 """
 # %% Inputs
 import numpy as np
 import pandas as pd
 from scipy.optimize import curve_fit
 
-from core import plotting
+from core import plotting, stats
 from notebooks.C.step1_remove_brightening import F_ORB, resid, t
 from notebooks.C.step2_periodogram import FMIN, FMAX, amplitude_spectrum
 
 SN_STOP = 4.0          # stop criterion (Breger et al. 1993)
 NOISE_HALF = 1.0       # 1/d: noise is the mean amplitude within +-1 1/d of the peak
-MAX_MODES = 100        # safety limit on the loop
+MAX_MODES = 150        # safety limit on the loop
+OUTLIER_CUT = 5        # points further than 5 MAD sigma from the model are dropped (between passes)
 T_MID = t.mean()       # we count time from the middle of the data (see fit_sinusoid)
 
 
@@ -57,25 +59,46 @@ def noise_curve(freq, amp, half=NOISE_HALF):
 
 
 # %% The loop
-y = resid.copy()                   # what is still left in the data
-freq, amp = amplitude_spectrum(t, y)
-modes = []
-for k in range(MAX_MODES):
-    # 1. the MOST NOTICEABLE peak: largest amplitude / local noise, not simply the tallest.
-    #    The tallest leftovers sit at low frequencies in the instrumental "hum" and would stop
-    #    the loop too early, while clear oscillations at high frequencies are still in the data.
-    i_peak = np.argmax(amp / noise_curve(freq, amp))
-    f, a, b, c = fit_sinusoid(t, y, freq[i_peak])      # 2. exact sinusoid
-    y_new = y - sinusoid(t, f, a, b, c)                # 3. subtract it
-    freq, amp_new = amplitude_spectrum(t, y_new)       # 4. spectrum of what is left
-    noise = noise_curve(freq, amp_new)[np.argmin(np.abs(freq - f))]   # noise around f, without the peak
-    A = np.hypot(a, b)
-    sn = A / noise
-    if sn < SN_STOP:                                   # 5. too weak: not a detection, stop
-        print(f"stop: next peak at {f:.5f} 1/d has S/N = {sn:.1f} < {SN_STOP}")
-        break
-    modes.append({"f": f, "amp": A, "noise": noise, "sn": sn})
-    y, amp = y_new, amp_new
+def prewhiten(time, y):
+    """Steps 1-5 above, repeated until S/N < SN_STOP. Returns the list of modes and what is left."""
+    y = y.copy()                       # what is still left in the data
+    freq, amp = amplitude_spectrum(time, y)
+    found = []
+    for k in range(MAX_MODES):
+        # 1. the MOST NOTICEABLE peak: largest amplitude / local noise, not simply the tallest.
+        #    (The task says "the highest peak". The tallest leftovers sit at low frequencies in the
+        #    instrumental "hum" and would stop the loop too early, while clear oscillations at
+        #    higher frequencies are still in the data. For strong modes the two choices agree.)
+        i_peak = np.argmax(amp / noise_curve(freq, amp))
+        f, a, b, c = fit_sinusoid(time, y, freq[i_peak])   # 2. exact sinusoid
+        y_new = y - sinusoid(time, f, a, b, c)             # 3. subtract it
+        freq, amp_new = amplitude_spectrum(time, y_new)    # 4. spectrum of what is left
+        noise = noise_curve(freq, amp_new)[np.argmin(np.abs(freq - f))]   # noise around f, without the peak
+        A = np.hypot(a, b)
+        sn = A / noise
+        if sn < SN_STOP:                                   # 5. too weak: not a detection, stop
+            print(f"stop: next peak at {f:.5f} 1/d has S/N = {sn:.1f} < {SN_STOP}")
+            break
+        found.append({"f": f, "amp": A, "noise": noise, "sn": sn})
+        y, amp = y_new, amp_new
+    return found, y
+
+
+# Pass 1 on all points. Some whole periastron passages are off by ~1000-2000 ppm (light of the
+# saturated star leaking out of the aperture). They raise the noise everywhere, so pass 1 stops early.
+modes_pass1, y_left = prewhiten(t, resid)
+# Outliers: compared with the brightening model AND the oscillations found, a point further than
+# OUTLIER_CUT MAD sigma is dropped (CLAUDE.md: by MAD, not by hand). Before the oscillations are
+# subtracted this would not work: they themselves swing by ~+-500 ppm.
+keep = np.abs(y_left) < OUTLIER_CUT * stats.mad_sigma(y_left)
+print(f"pass 1: {len(modes_pass1)} modes; std of what is left {np.std(y_left) * 1e6:.0f} ppm vs "
+      f"MAD sigma {stats.mad_sigma(y_left) * 1e6:.0f} ppm -> dropping {int((~keep).sum())} outliers "
+      f"({(~keep).mean():.1%})")
+t, resid = t[keep], resid[keep]        # the clean data, used from here on (and by steps 4-7)
+
+# Pass 2 on the clean data: the real list of modes.
+modes, y = prewhiten(t, resid)
+print(f"pass 2: {len(modes)} modes")
 
 # %% Table of modes
 T_SPAN = t.max() - t.min()
