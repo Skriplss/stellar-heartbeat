@@ -2,7 +2,7 @@
 
 Run from the repo root:
     python -m notebooks.A.step1_period synthetic    fake data, the true period is known
-    python -m notebooks.A.step1_period real         Kepler and TESS
+    python -m notebooks.A.step1_period real         Kepler and TESS, raw SAP flux
 """
 import sys
 
@@ -10,6 +10,7 @@ import numpy as np
 import plotly.graph_objects as go
 
 from core import catalog, data, plotting, stats, synthetic
+from modules.period.analysis import load_sap
 
 HALF = 0.4      # d, the parabola is fitted to points within +-HALF of the maximum
 SEARCH = 1.0    # d, a brightening must peak this close to the expected time
@@ -91,7 +92,7 @@ def main(mode):
         df, truth = synthetic.make_koi54_like()
         t0_guess, true_period = truth["t0"], truth["period"]
     else:
-        df = data.load_all()
+        df = load_sap()     # raw SAP flux, the same data as in the module
         t0_guess, true_period = catalog.EPHEMERIS["t0"], catalog.PERIOD
 
     # The catalog period is used only to mask the brightenings in detrend() and to number them.
