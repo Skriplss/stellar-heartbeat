@@ -4,6 +4,8 @@ import math
 import astropy.constants as const
 import astropy.units as u
 import numpy as np
+import pandas as pd
+from scipy.ndimage import uniform_filter1d
 from scipy.optimize import least_squares
 
 from core import catalog, data, orbit, stats
@@ -13,6 +15,12 @@ from modules.profile import filters
 # P/1001 ~ 1 h per bin: much narrower than the ~19 h flare, still ~60 Kepler points per bin.
 # Odd, so that one bin is centred exactly on phase 0 and the peak is not split between two bins.
 NBINS = 1001
+N_BOOT = 100          # flare resamplings for the error of e: ~6 s, spread known to ~7%
+# Systematic error of e from the pulsation ripple the model cannot describe. Measured on synthetic data with
+# a ripple twice KOI-54's (two modes of 0.1%): e misses by up to 0.015, we round up (test_profile checks). Bootstrap
+# cannot see it: the ripple is the same in every flare.
+RIPPLE_SYS = 0.02
+SCAN_E = np.round(np.arange(0.70, 0.905, 0.02), 2)   # e grid of the chi^2 valley figure: ~7 s
 
 
 def mean_profile(lc, period, t0, nbins=NBINS):
@@ -83,7 +91,7 @@ def shape_numbers(phase, flux, period, base_range=(0.08, 0.1)):
 FIT_NAMES = ["tp", "e", "i", "omega", "S", "C"]
 
 
-def fit_heartbeat(phase, flux, err, period, window=0.1, e_start=0.7):
+def fit_heartbeat(phase, flux, err, period, window=0.1, e_start=0.7, i_fixed=None, e_fixed=None):
     """Fit core.orbit.heartbeat_model to the mean profile within |phase| < window; the period stays fixed.
 
     Why a window: filters.clean_sap keeps only |phase| < 0.1, each flare divided by its own drift line,
@@ -98,37 +106,84 @@ def fit_heartbeat(phase, flux, err, period, window=0.1, e_start=0.7):
     Errors: cov = (J^T J)^-1 * chi2_nu, J — Jacobian of the residuals at the minimum. The factor
     chi2_nu (> 1 here, because of the pulsation ripple the model does not describe) widens the errors
     to the real scatter of the profile around the model.
+    i_fixed: keep i at this value (deg) instead of fitting it. Needed for KOI-54: with i free the fit
+    trades tilt for width (e = 0.77 at i = 26°, e = 0.82 at i = 5.5°, chi2 almost the same), because the
+    pulsation ripple, which the model cannot describe, decides between them. Then i_err = 0.
+    e_fixed: keep e at this value too (for chi2_scan: how good is the best fit at each e). Then e_err = 0.
     Returns a dict: each name in FIT_NAMES, its error name_err, and chi2_nu.
     """
     phase, flux, err = np.asarray(phase), np.asarray(flux), np.asarray(err)
     good = (np.abs(phase) < window) & np.isfinite(flux) & np.isfinite(err) & (err > 0)
     t, y, sigma = phase[good] * period, flux[good], err[good]
 
+    fixed = {n: v for n, v in (("e", e_fixed), ("i", i_fixed)) if v is not None}
+    free = [n not in fixed for n in FIT_NAMES]                 # which of the 6 parameters are fitted
+
+    def full(p, fill=None):                                     # fitted values -> all 6 parameters
+        values = iter(p)
+        return np.array([(fixed[n] if fill is None else fill) if n in fixed else next(values)
+                         for n in FIT_NAMES])
+
     def residuals(p):
-        tp, e, i, omega, S, C = p
+        tp, e, i, omega, S, C = full(p)
         return (orbit.heartbeat_model(t, period, tp, e, i, omega, S, C) - y) / sigma
 
     quiet = np.median(y[np.abs(phase[good]) >= 0.8 * window])   # starting level: the window's edges
     amplitude = y.max() - quiet
-    lower = [-0.5, 0.0, 0.0, 0.0, -np.inf, -np.inf]
-    upper = [0.5, 0.99, 90.0, 360.0, np.inf, np.inf]
+    lower = np.array([-0.5, 0.0, 0.0, 0.0, -np.inf, -np.inf])[free]
+    upper = np.array([0.5, 0.99, 90.0, 360.0, np.inf, np.inf])[free]
+    e0 = e_start if e_fixed is None else e_fixed
+    i_starts = (10.0, 45.0, 80.0) if i_fixed is None else (i_fixed,)
+    omega_starts = (45.0, 135.0) if i_fixed is None else (45.0, 135.0, 225.0, 315.0)
 
     best = None
-    for i_start in (10.0, 45.0, 80.0):
-        for omega_start in (45.0, 135.0):
+    for i_start in i_starts:
+        for omega_start in omega_starts:
             # peak of the model = S / (1 - e)^3 at i = 0, so this S gives roughly the right height
-            p0 = [0.0, e_start, i_start, omega_start, amplitude * (1 - e_start) ** 3, quiet]
+            p0 = np.array([0.0, e0, i_start, omega_start, amplitude * (1 - e0) ** 3, quiet])[free]
             res = least_squares(residuals, p0, bounds=(lower, upper), x_scale="jac")
             if best is None or res.cost < best.cost:
                 best = res
 
-    chi2_nu = 2 * best.cost / (len(y) - len(FIT_NAMES))       # cost = 0.5 * sum(residuals^2)
+    chi2_nu = 2 * best.cost / (len(y) - sum(free))              # cost = 0.5 * sum(residuals^2)
     cov = np.linalg.pinv(best.jac.T @ best.jac) * chi2_nu     # pinv: survives a flat direction (i, omega)
-    errors = np.sqrt(np.abs(np.diag(cov)))
-    out = dict(zip(FIT_NAMES, best.x))
+    errors = full(np.sqrt(np.abs(np.diag(cov))), fill=0.0)    # a fixed parameter has no fit error
+    out = {n: float(v) for n, v in zip(FIT_NAMES, full(best.x))}
     out.update({f"{n}_err": float(s) for n, s in zip(FIT_NAMES, errors)})
     out["chi2_nu"] = float(chi2_nu)
     return out
+
+
+def chi2_scan(centers, med, err, period, e_values, i_fixed=None):
+    """chi^2/nu of the best fit at each fixed e (the other parameters fitted). Shows how sharply the light
+    curve picks e: a deep narrow valley = e is measured, a flat valley = it is not."""
+    return np.array([fit_heartbeat(centers, med, err, period, e_fixed=e, i_fixed=i_fixed)["chi2_nu"]
+                     for e in e_values])
+
+
+def running_mean_one_ripple(centers, flux):
+    """Running mean over exactly one period of the 90th orbital harmonic (P/90 = 11 h): a sine averaged
+    over its whole period is 0, so the ripple disappears (the 91st harmonic too, to ~1%), but the flare
+    gets wider. Used only to check the shape numbers without any model; the Result does not use it."""
+    step = centers[1] - centers[0]
+    width = int(round((1 / 90) / step)) | 1                    # odd number of bins, centred on each bin
+    return uniform_filter1d(flux, width, mode="nearest")
+
+
+def bootstrap_e(clean, period, t0, i_fixed=None, n=100, seed=0):
+    """Error of e by resampling whole flares (task step 3): draw as many flares as we have, with
+    replacement, rebuild the mean profile, refit; the spread of the n values of e is the error.
+    It answers "how much would e change with another set of flares", without trusting chi2."""
+    kepler = clean[clean.mission == "Kepler"]
+    flare_no = np.round((kepler.time_bjd.values - t0) / period)
+    flares = np.unique(flare_no)
+    rng = np.random.default_rng(seed)
+    values = []
+    for _ in range(n):
+        pick = rng.choice(flares, flares.size, replace=True)
+        sample = pd.concat([kepler[flare_no == k] for k in pick])
+        values.append(fit_heartbeat(*mean_profile(sample, period, t0), period, i_fixed=i_fixed)["e"])
+    return float(np.std(values, ddof=1))
 
 
 def semi_major_axis(period_days, total_mass_msun):
@@ -171,14 +226,26 @@ def analyze(lc=None, ephemeris=None) -> Result:
     centers, med, err = mean_profile(kepler, period, t0)
     shape = shape_numbers(centers, med, period)
 
-    fit = fit_heartbeat(centers, med, err, period, window=0.1)
-    narrow = fit_heartbeat(centers, med, err, period, window=0.05)
-    # The ripple the model leaves out makes e depend on the window: count that as a systematic error.
-    e_sys = abs(fit["e"] - narrow["e"])
-    e_err = math.hypot(fit["e_err"], e_sys)
+    # i fixed at the catalog value: with i free the fit trades tilt for width (the ripple decides), and
+    # e anywhere in 0.74-0.85 fits about equally well. The free fit is kept to show exactly that.
+    fit = fit_heartbeat(centers, med, err, period, window=0.1, i_fixed=catalog.INCL)
+    free = fit_heartbeat(centers, med, err, period, window=0.1)
+    narrow = fit_heartbeat(centers, med, err, period, window=0.05, i_fixed=catalog.INCL)
+    e_sys = abs(fit["e"] - narrow["e"])           # e depends a little on how much of the wings we fit
+    e_boot = bootstrap_e(clean, period, t0, i_fixed=catalog.INCL, n=N_BOOT)
+    e_err = math.hypot(e_boot, e_sys, RIPPLE_SYS)
+    chi2_fixed = chi2_scan(centers, med, err, period, SCAN_E, i_fixed=catalog.INCL)
+    chi2_free = chi2_scan(centers, med, err, period, SCAN_E)
 
     grid = np.linspace(-0.1, 0.1, 4001)
     model_shape = shape_numbers(grid, model_curve(grid, fit, period), period)
+    # The ripple (0.1%) is as large as the 10% level (0.07%) and moves the half-height crossings, so the
+    # shape numbers of the Result come from the smooth model. Check without a model: average both the data
+    # and the model over one ripple period; they must then give the same shape.
+    ok = np.isfinite(med)
+    smooth_data = shape_numbers(centers[ok], running_mean_one_ripple(centers[ok], med[ok]), period)
+    smooth_model = shape_numbers(centers[ok], running_mean_one_ripple(centers[ok],
+                                 model_curve(centers[ok], fit, period)), period)
 
     a = semi_major_axis(period, sum(catalog.MASS)).value
     rp = periastron_distance_rstar(fit["e"], period)
@@ -186,51 +253,54 @@ def analyze(lc=None, ephemeris=None) -> Result:
 
     numbers = {
         "e": (float(fit["e"]), ""),
-        "i": (float(fit["i"]), "deg"),
-        "omega": (float(fit["omega"]), "deg"),
-        "fwhm": (float(shape["fwhm"]), "h"),
-        "rise_time": (float(shape["rise_time"]), "h"),
-        "decay_time": (float(shape["decay_time"]), "h"),
-        "asymmetry": (float(shape["asymmetry"]), ""),
+        "i": (float(free["i"]), "deg"),            # what the light curve alone says about the tilt
+        "omega": (float(free["omega"]), "deg"),
+        "fwhm": (float(model_shape["fwhm"]), "h"),           # smooth model: the ripple fools the raw profile
+        "rise_time": (float(model_shape["rise_time"]), "h"),
+        "decay_time": (float(model_shape["decay_time"]), "h"),
+        "asymmetry": (float(model_shape["asymmetry"]), ""),
         "periastron_distance_rstar": (rp, "R★"),
     }
     checks = [
-        Check("eccentricity e (from the light curve alone)", float(fit["e"]), catalog.ECC, "",
-              catalog.SOURCE + ", radial velocities", 0.05 / catalog.ECC),
+        Check("excentricita e (svetelná krivka, sklon pevne podľa katalógu)", float(fit["e"]), catalog.ECC, "",
+              catalog.SOURCE + ", radiálne rýchlosti", 0.05 / catalog.ECC),
         # i is barely constrained (sin^2 i ~ 0.01): "agrees" here means within 2 of our own errors.
-        Check("inclination i (within 2 fit errors)", float(fit["i"]), catalog.INCL, "deg",
-              catalog.SOURCE, max(2 * fit["i_err"], 1e-9) / catalog.INCL),
-        Check("periastron distance", rp, 6.0, "R★", "Ogilvie 2014, arXiv:1406.2207", 0.3),
+        Check("sklon i, len zo svetelnej krivky (voľné i)", float(free["i"]), catalog.INCL, "deg",
+              catalog.SOURCE, max(2 * free["i_err"], 1e-9) / catalog.INCL),
+        Check("vzdialenosť v periastre", rp, 6.0, "R★", "Ogilvie 2014, arXiv:1406.2207", 0.3),
     ]
 
-    table = figures.numbers_table(shape, model_shape, fit, e_err, e_sys, rp, rp_err)
+    shapes = {"z dát": shape, "dáta, priemer za 11 h": smooth_data,
+              "hladký model (→ výsledok)": model_shape, "model, priemer za 11 h": smooth_model}
+    table = figures.numbers_table(shapes, fit, free, e_err, e_boot, e_sys, RIPPLE_SYS, rp, rp_err)
     figs = [
         figures.raw_lightcurve(raw),
         report,
-        figures.profile_with_model(kepler, centers, med, err, fit, shape, period, t0),
-        figures.residuals(centers, med, fit, period),
+        figures.profile_with_model(kepler, centers, med, err, fit, model_shape, period, t0),
         table,
+        figures.chi2_valley(SCAN_E, chi2_fixed, chi2_free, fit["e"], e_err, catalog.ECC, catalog.INCL),
         figures.kepler_vs_tess(centers, med, tess, period, t0),
-        figures.e_slider(centers, med, fit, period),
-        figures.orientation_grid(fit["e"], period),
+        figures.param_slider(centers, med, fit, period, "e"),
+        figures.param_slider(centers, med, fit, period, "i"),
+        figures.param_slider(centers, med, fit, period, "omega"),
+        figures.orientation_grid(fit["e"], period, centers, med, tp=fit["tp"]),
         figures.orbit_sketch(fit["e"], a, R_STAR, catalog.RADIUS),
     ]
     figs = [f for f in figs if f is not None]   # no TESS data -> no Kepler/TESS figure
 
-    rp_catalog = periastron_distance_rstar(catalog.ECC, period)
-    explain = (
-        f"Every {period:.1f} days the star brightens by {100 * shape['amplitude']:.2f}% for about "
-        f"{shape['fwhm']:.0f} hours (width at half height); we cleaned the raw Kepler data ourselves, "
-        f"step by step (table below). "
-        f"The shape is the fingerprint of tides: at closest approach the stars come within {rp_catalog:.0f} of their "
-        f"own radii (with the catalog orbit), stretch each other and look brighter; the effect grows as 1/r³. "
-        f"From the light curve alone the tidal model gives an orbital elongation (eccentricity) "
-        f"e = {fit['e']:.2f} ± {e_err:.2f}, below the {catalog.ECC} measured from the stars' velocities; most likely "
-        f"because the stars also "
-        f"heat each other with their light, which fades more slowly with distance (1/r²) and widens the tails of the "
-        f"flash, and a model that knows only tides reads wider tails as a rounder orbit. "
-        f"The orbit is seen almost face-on, so its tilt i and turn ω barely change the shape: the fitted "
-        f"i = {fit['i']:.0f}° (catalog {catalog.INCL}°) is not a real measurement. "
-        f"The ripple left after the model is the stars' tidal oscillations (next tab)."
+    sk = figures.sk                                  # numbers with a decimal comma, as Slovak readers expect
+    explain = (                                      # in Slovak, like everything this module shows
+        f"Každých {sk(period, '.1f')} dňa sa hviezda zjasní o {sk(100 * shape['amplitude'], '.2f')} % približne "
+        f"na {model_shape['fwhm']:.0f} hodín (šírka v polovici výšky) a zjasnenie je symetrické: narastá "
+        f"{model_shape['rise_time']:.0f} h a klesá {model_shape['decay_time']:.0f} h (od 10 % vrcholu). "
+        f"Surové dáta z Keplera sme vyčistili sami, krok za krokom (tabuľka nižšie). "
+        f"Tvar je odtlačkom slapových síl: pri najväčšom priblížení sa hviezdy navzájom naťahujú a javia sa "
+        f"jasnejšie; efekt rastie ako 1/r³. Fit slapového modelu so sklonom pevne na katalógových "
+        f"{sk(catalog.INCL, 'g')}° dáva pretiahnutie dráhy (excentricitu) e = {sk(fit['e'], '.2f')} ± "
+        f"{sk(e_err, '.2f')}, blízko k hodnote {sk(catalog.ECC, 'g')} zmeranej z rýchlostí hviezd; pri najväčšom "
+        f"priblížení je teda vzdialenosť hviezd len {sk(rp, '.1f')} polomeru hviezdy. "
+        f"Samotný sklon sa zo svetelnej krivky určiť nedá: dráhu vidíme takmer zhora, takže sklon a natočenie "
+        f"tvar takmer nemenia, a pri voľnom sklone fit vyberie i = {free['i']:.0f}° a e = {sk(free['e'], '.2f')}, "
+        f"rovnako dobrý opis. Vlnenie, ktoré po modeli zostane, sú slapové oscilácie hviezd (ďalšia záložka)."
     )
     return Result(module="profile", figures=figs, numbers=numbers, checks=checks, explain=explain)
