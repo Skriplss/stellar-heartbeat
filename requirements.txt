@@ -1,0 +1,10 @@
+# Python 3.11+ (developed on 3.14)
+lightkurve==2.6.0
+astropy==8.0.3
+numpy==2.5.5
+scipy==1.18.1
+pandas==2.3.3
+pyarrow==26.0.1
+plotly==7.2.0
+streamlit==1.68.0
+pytest==9.2.0
