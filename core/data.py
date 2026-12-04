@@ -144,6 +144,23 @@ def load_kepler():
 TESS_PRIORITY = [("SPOC", 120), ("TESS-SPOC", None), ("QLP", None)]  # best first; None = any cadence
 
 
+def _best_tess_rows():
+    """One search result per TESS sector, the best pipeline first in TESS_PRIORITY. Returns [(sector, row)]."""
+    import lightkurve as lk
+    search = lk.search_lightcurve(TARGET, mission="TESS")
+    best = {}  # sector -> (rank, row)
+    for k in range(len(search)):
+        row = search[k]
+        author, exptime = row.author[0], float(row.exptime[0].value)
+        sector = int(str(row.mission[0]).split()[-1])
+        for rank, (name, cad) in enumerate(TESS_PRIORITY):
+            if author == name and (cad is None or exptime == cad):
+                if sector not in best or rank < best[sector][0]:
+                    best[sector] = (rank, row)
+                break
+    return [(sector, row) for sector, (_, row) in sorted(best.items())]
+
+
 def load_tess():
     """Everything TESS has for the star, one light curve per sector:
     SPOC 2-min if it exists, otherwise TESS-SPOC or QLP from full-frame images.
@@ -156,23 +173,10 @@ def load_tess():
     if catalog.EPHEMERIS["t0"] is None:
         load_kepler()  # t0 comes from Kepler
 
-    import lightkurve as lk
     from lightkurve.utils import TessQualityFlags
     CACHE.mkdir(exist_ok=True)
-    search = lk.search_lightcurve(TARGET, mission="TESS")
-    best = {}  # sector -> (rank, row)
-    for k in range(len(search)):
-        row = search[k]
-        author, exptime = row.author[0], float(row.exptime[0].value)
-        sector = int(str(row.mission[0]).split()[-1])
-        for rank, (name, cad) in enumerate(TESS_PRIORITY):
-            if author == name and (cad is None or exptime == cad):
-                if sector not in best or rank < best[sector][0]:
-                    best[sector] = (rank, row)
-                break
-
     parts = []
-    for sector, (_, row) in sorted(best.items()):
+    for sector, row in _best_tess_rows():
         author = row.author[0]
         column = "sap_flux" if author == "QLP" else "pdcsap_flux"
         lc = row.download(download_dir=str(CACHE), quality_bitmask="none", flux_column=column)
@@ -197,6 +201,51 @@ def load_all():
     """Kepler + TESS in one table, sorted by time (BJD)."""
     parts = [load_kepler(), load_tess()]
     return pd.concat([p for p in parts if len(p)], ignore_index=True).sort_values("time_bjd", ignore_index=True)
+
+
+# --- raw SAP, for modules that filter the data themselves -----------------
+
+RAW_COLUMNS = COLUMNS + ["quality"]
+
+
+def load_raw_sap():
+    """Kepler + TESS SAP_FLUX exactly as in the files: every row, NO quality mask, NO outlier removal,
+    NO normalisation. SAP = simple aperture photometry, the plain sum of the pixels around the star
+    (PDCSAP is SAP after NASA's correction). For modules that apply and explain their own filters (profile).
+
+    Columns: COLUMNS + quality (the NASA quality bit flags of each point, to be filtered by the module).
+    Kepler: all long-cadence quarters; TESS: the same sectors and pipelines as load_tess().
+    Cached in cache/raw_sap.parquet. t0 still comes from load_kepler() (PDCSAP), so the ephemeris
+    of the other modules does not move.
+    """
+    out = CACHE / "raw_sap.parquet"
+    if out.exists():
+        return pd.read_parquet(out)
+    if catalog.EPHEMERIS["t0"] is None:
+        load_kepler()
+
+    import lightkurve as lk
+    CACHE.mkdir(exist_ok=True)
+
+    def table(lc, mission, segment, to_bjd):
+        t = lc.time.value
+        return pd.DataFrame({"time_bjd": to_bjd(t), "flux": np.asarray(lc.flux.value, float),
+                             "flux_err": np.asarray(lc.flux_err.value, float), "mission": mission,
+                             "segment": segment, "cadence_min": round(float(np.nanmedian(np.diff(t))) * 1440, 1),
+                             "quality": np.asarray(lc.quality.value, int)})
+
+    search = lk.search_lightcurve(TARGET, mission="Kepler", author="Kepler", exptime=1800)
+    if len(search) == 0:
+        raise RuntimeError(f"MAST returned no Kepler light curves for {TARGET}")
+    lcs = search.download_all(download_dir=str(CACHE), quality_bitmask="none", flux_column="sap_flux")
+    parts = [table(lc, "Kepler", int(lc.meta["QUARTER"]), bkjd_to_bjd) for lc in lcs]
+    for sector, row in _best_tess_rows():
+        lc = row.download(download_dir=str(CACHE), quality_bitmask="none", flux_column="sap_flux")
+        parts.append(table(lc, "TESS", sector, btjd_to_bjd))
+
+    df = pd.concat(parts, ignore_index=True).sort_values("time_bjd", ignore_index=True)[RAW_COLUMNS]
+    df.to_parquet(out)
+    return df
 
 
 # --- detrending (Welsh et al. 2011) ----------------------------------------
