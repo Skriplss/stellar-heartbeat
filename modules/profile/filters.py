@@ -134,7 +134,8 @@ def flare_windows(df, period, t0):
 
 def clean_sap(raw, period, t0):
     """All filters in order. Returns (clean flare windows, report table): one row per step with, for each
-    mission, how many points the step removed and how many are left, and why."""
+    mission, how many points the step removed and how many are left, and why. Text in Slovak (shown in
+    the app as is)."""
     missions = list(dict.fromkeys(raw.mission))
     rows = []
 
@@ -142,31 +143,32 @@ def clean_sap(raw, period, t0):
         return {m: int((d.mission == m).sum()) for m in missions}
 
     def note(step, left, why):
-        row = {"step": step}
+        row = {"krok": step}
         for m in missions:
-            before = rows[-1][f"{m}: left"] if rows else left[m]
-            row[f"{m}: removed"] = before - left[m]
-            row[f"{m}: left"] = left[m]
-        rows.append({**row, "why": why})
+            before = rows[-1][f"{m}: zostáva"] if rows else left[m]
+            row[f"{m}: odstránené"] = before - left[m]
+            row[f"{m}: zostáva"] = left[m]
+        rows.append({**row, "prečo": why})
 
-    note("F0 raw SAP rows", count(raw), "every row of the files that has a timestamp")
+    note("F0 surové riadky SAP", count(raw), "každý riadok súborov, ktorý má časovú značku")
     df, _n = drop_empty(raw)
-    note("F1 empty points", count(df), "no flux measured (NaN)")
+    note("F1 prázdne body", count(df), "tok nebol nameraný (NaN)")
     df, _n = drop_bad_quality(df)
-    note("F2 NASA quality flags", count(df), "instrument not in normal mode: desaturation, coarse pointing…")
+    note("F2 príznaky kvality NASA", count(df), "prístroj nebol v normálnom režime: desaturácia, hrubé navádzanie…")
     df = normalise_segments(df, period, t0)
-    note("F3 normalise each quarter/sector", count(df), "different CCD each quarter → divide by its quiet level")
+    note("F3 normovanie štvrťrokov/sektorov", count(df), "každý štvrťrok iný CCD čip → delíme jeho pokojovou úrovňou")
     df, _n = drop_outliers(df, period, t0)
-    note("F4 outliers > 5σ", count(df), "single-point glitches; never inside a flare")
+    note("F4 odľahlé body > 5σ", count(df), "jednotlivé chybné body; nikdy nie vnútri zjasnenia")
     parts, in_windows, flares = [], {}, []
     for m in missions:                                          # per mission only to count; same result
         kept, info = flare_windows(df[df.mission == m], period, t0)
         parts.append(kept)
         in_windows[m] = len(kept) + info["incomplete"]
-        flares.append(f"{m} {info['flares_kept']} of {info['flares_kept'] + info['flares_dropped']}")
-    note("F5 keep flare windows only", in_windows,
-         "the profile needs |phase| < 0.1 (±4.2 d); drift line through 4.2–6.3 d on both sides")
+        flares.append(f"{m} {info['flares_kept']}/{info['flares_kept'] + info['flares_dropped']}")
+    note("F5 len okná zjasnení", in_windows,
+         "profil potrebuje |fáza| < 0,1 (±4,2 d); priamka driftu cez 4,2–6,3 d na oboch stranách")
     df = pd.concat(parts, ignore_index=True).sort_values("time_bjd", ignore_index=True)
-    note("F6 drop incomplete flares", count(df),
-         "a data gap on one side or in the core: no honest drift line. Flares kept: " + ", ".join(flares))
+    note("F6 vyradiť neúplné zjasnenia", count(df),
+         "medzera v dátach na jednej strane alebo v jadre: priamku driftu nemožno poctivo viesť. "
+         "Ponechané zjasnenia: " + ", ".join(flares))
     return df, pd.DataFrame(rows)
