@@ -1,72 +1,72 @@
-# Задание B: профиль вспышки KOI-54
+# Task B: the KOI-54 brightening profile
 
-Вставь этот текст первым сообщением в Claude. Перед этим Claude должен прочитать `CLAUDE.md` в корне репо.
+Paste this text as your first message to Claude. Before that, Claude must read `CLAUDE.md` in the repo root.
 
 ---
 
-Я отвечаю за модуль `modules/profile/`. Работаю только в нём и в `notebooks/B/`. Каркас (`core/`) уже готов, его не трогаем.
+I own the module `modules/profile/`. I work only there and in `notebooks/B/`. The skeleton (`core/`) is ready; we do not touch it.
 
-## Что нужно получить
+## What to deliver
 
-Третий вопрос презентующего: **как выглядит изменение яркости и почему именно так**. Ответ из двух частей:
-1. Описать форму числами: ширина, время роста и спада, асимметрия.
-2. Объяснить форму физикой: подогнать модель приливов и получить из одной кривой блеска параметры орбиты e, i, ω, а потом сверить их с каталогом.
+The presenter's third question: **what does the brightness change look like, and why exactly like that**. The answer has two parts:
+1. Describe the shape with numbers: width, rise and decay times, asymmetry.
+2. Explain the shape with physics: fit the tidal model and get the orbital parameters e, i, ω from the light curve alone, then compare them with the catalog.
 
-## Физика в двух фразах
+## The physics in two sentences
 
-В момент сближения звёзды вытягивают друг друга приливом, видимая площадь и яркость меняются, и сила этого эффекта растёт как 1/r³ (r — расстояние между звёздами). Чем вытянутее орбита (больше e), тем ближе звёзды в периастре и тем короче и острее вспышка. Наклон орбиты i и угол периастра ω меняют форму: при больших i появляется провал рядом с пиком и асимметрия. У KOI-54 i ≈ 5,5°, орбита почти «лицом к нам», поэтому ожидаем один острый симметричный пик.
+At closest approach the stars stretch each other by tides; their visible area and brightness change, and the strength of the effect grows as 1/r³ (r is the distance between the stars). The more elongated the orbit (larger e), the closer the stars get at periastron and the shorter and sharper the brightening. The inclination i and the argument of periastron ω change the shape: at large i a dip appears next to the peak, plus asymmetry. KOI-54 has i ≈ 5.5°, the orbit is almost face-on, so we expect a single sharp symmetric peak.
 
-## Шаги
+## Steps
 
-**1. Средний профиль.** `load_all()` → `detrend()` → `fold()` с эфемеридой → `bin_phase()`. Возьми бины мельче ширины вспышки, но так, чтобы в каждом было достаточно точек. Работай с Kepler (он точнее), TESS наложи отдельно для сравнения.
+**1. Mean profile.** `load_all()` → `detrend()` → `fold()` with the ephemeris → `bin_phase()`. Use bins narrower than the brightening, but with enough points in each. Work with Kepler (it is more precise); overlay TESS separately for comparison.
 
-**2. Форма в числах** (без модели, прямо по среднему профилю):
-- `fwhm`: ширина на половине высоты, в сутках или часах;
-- `rise_time` и `decay_time`: от уровня 10% до пика и от пика до 10%;
-- `asymmetry` = decay_time / rise_time (1 = симметрично);
-- есть ли провал до или после пика, и какой глубины.
+**2. Shape in numbers** (no model, straight from the mean profile):
+- `fwhm`: full width at half maximum, in days or hours;
+- `rise_time` and `decay_time`: from the 10% level to the peak and from the peak back to 10%;
+- `asymmetry` = decay_time / rise_time (1 = symmetric);
+- whether there is a dip before or after the peak, and how deep.
 
-**3. Модель.** `core.orbit.heartbeat_model(t, period, tp, e, i, omega, S, C)` — модель Kumar, Ao & Quataert 1995 в форме Thompson et al. 2012:
+**3. Model.** `core.orbit.heartbeat_model(t, period, tp, e, i, omega, S, C)` — the model of Kumar, Ao & Quataert 1995 in the form of Thompson et al. 2012:
 
 ΔF/F = S · [1 − 3·sin²i·sin²(ν − ω)] / (r/a)³ + C,   r/a = (1 − e²)/(1 + e·cos ν)
 
-ν — истинная аномалия (угол звезды на орбите от периастра), S — масштаб амплитуды, C — сдвиг уровня. Подгоняй `scipy.optimize.least_squares` с границами 0 < e < 0,99, 0 ≤ i ≤ 90°, 0 ≤ ω < 360°. Период фиксируй. Ошибки параметров — из якобиана или бутстрепом по вспышкам.
+ν is the true anomaly (the star's angle on its orbit measured from periastron), S is the amplitude scale, C is a level offset. Fit with `scipy.optimize.least_squares` with bounds 0 < e < 0.99, 0 ≤ i ≤ 90°, 0 ≤ ω < 360°. Keep the period fixed. Parameter errors from the Jacobian or by bootstrapping over brightenings.
 
-**4. Сначала на синтетике.** `core.synthetic.make_koi54_like()`: подгонка должна вернуть заложенные e и t0. Если не возвращает, ошибка в подгонке, а не в звезде.
+**4. Synthetic data first.** `core.synthetic.make_koi54_like()`: the fit must return the e and t0 that were put in. If it does not, the bug is in the fit, not in the star.
 
-**5. Расстояние в периастре.** Из третьего закона Кеплера a³ = G·(M₁+M₂)·P²/(4π²) с массами из `core.catalog` получи a, затем r_p = a·(1 − e). Вырази в радиусах звезды. Каталожная оценка: минимальное расстояние около 6 радиусов звезды. Это хорошая фраза для слайда: «звёзды почти касаются».
+**5. Periastron distance.** From Kepler's third law a³ = G·(M₁+M₂)·P²/(4π²) with the masses from `core.catalog`, get a, then r_p = a·(1 − e). Express it in stellar radii. Catalog estimate: the minimum distance is about 6 stellar radii. A good slide line: "the stars almost touch".
 
-**6. Интерактив для презентации.** В приложении слайдеры e, i, ω рисуют модельный профиль поверх нашего. Так видно, как форма зависит от орбиты. Для презентующего это самый наглядный ответ на «профиль изменения».
+**6. Interactive part for the presentation.** In the app, sliders for e, i, ω draw the model profile over ours. This shows how the shape depends on the orbit. For the presenter it is the clearest answer to "what does the change look like".
 
-## Сверка с каталогом (Checks)
+## Catalog checks
 
-| Что | Каталог | Источник | Допуск |
+| What | Catalog | Source | Tolerance |
 |---|---|---|---|
-| Эксцентриситет e | 0,83 | Welsh et al. 2011 (по лучевым скоростям) | 0,05 |
-| Наклон i | 5,5° | Welsh et al. 2011 | см. ниже |
-| Расстояние в периастре | ~6 R★ | Ogilvie 2014, обзор (arXiv:1406.2207) | 30% |
+| Eccentricity e | 0.83 | Welsh et al. 2011 (radial velocities) | 0.05 |
+| Inclination i | 5.5° | Welsh et al. 2011 | see below |
+| Periastron distance | ~6 R★ | Ogilvie 2014, review (arXiv:1406.2207) | 30% |
 
-## Ловушки, о которых надо знать и честно сказать
+## Traps you must know about and say out loud
 
-- **При i ≈ 5° множитель sin²i ≈ 0,01.** Форма почти не зависит от i и ω, и подгонка будет определять их плохо: большие ошибки или упор в границы. Это не баг, а физика. e при этом определяется по ширине пика хорошо. На защите так и скажи.
-- Модель Kumar учитывает только приливную деформацию, а не нагрев звёзд друг другом. У KOI-54 нагрев заметен (Welsh et al.). Значит, модель не обязана идеально лечь на пик, и остатки около пика нормальны. Покажи их.
-- Поверх вспышки идут колебания с амплитудой около 0,1% (это задача C). Они дают «рябь» на профиле. Не пытайся описать её своей моделью.
-- Знак перед ω в разных статьях разный. Используй соглашение из `core/orbit.py`.
-- **Не вызывай `lc.flatten()`**.
+- **At i ≈ 5° the factor sin²i ≈ 0.01.** The shape barely depends on i and ω, and the fit will constrain them poorly: large errors or values stuck at the bounds. That is physics, not a bug. e, on the other hand, is well constrained by the peak width. Say exactly this at the defence.
+- The Kumar model includes only tidal distortion, not the stars heating each other. In KOI-54 the heating is noticeable (Welsh et al.). So the model need not sit perfectly on the peak, and residuals near the peak are expected. Show them.
+- On top of the brightening there are oscillations with an amplitude of about 0.1% (that is task C). They add "ripples" to the profile. Do not try to describe them with your model.
+- The sign in front of ω differs between papers. Use the convention from `core/orbit.py`.
+- **Never call `lc.flatten()`**.
 
-## Что вернуть
+## What to return
 
-`analyze()` → `Result` с ключами `e`, `i`, `omega`, `fwhm`, `rise_time`, `decay_time`, `asymmetry`, `periastron_distance_rstar`. Графики:
-1. Средний профиль вспышки (Kepler, бины) с моделью и остатками снизу.
-2. Kepler против TESS на одном графике профиля.
-3. Сетка модельных профилей для нескольких e, i, ω (как рис. 5 у Thompson et al. 2012) с нашей звездой, отмеченной на ней.
-4. Схема орбиты в масштабе: эллипс с e из подгонки, точки периастра и апоастра, размеры звёзд.
+`analyze()` → `Result` with keys `e`, `i`, `omega`, `fwhm`, `rise_time`, `decay_time`, `asymmetry`, `periastron_distance_rstar`. Figures:
+1. The mean brightening profile (Kepler, binned) with the model and residuals below.
+2. Kepler versus TESS on one profile plot.
+3. A grid of model profiles for several e, i, ω (like Fig. 5 of Thompson et al. 2012) with our star marked on it.
+4. A to-scale sketch of the orbit: an ellipse with the fitted e, periastron and apastron points, stellar sizes.
 
-`explain`, примерно так: «Вспышка длится около X часов и почти симметрична. Её форма — след прилива: звёзды сближаются до ~6 своих радиусов и вытягивают друг друга. По одной только форме кривой мы получили эксцентриситет e = …, по лучевым скоростям в каталоге 0,83.»
+`explain`, roughly: "The brightening lasts about X hours and is almost symmetric. Its shape is the fingerprint of tides: the stars come within ~6 of their radii and stretch each other. From the shape of the light curve alone we got an eccentricity e = …; radial velocities in the catalog give 0.83."
 
-## Вопросы, на которые надо уметь ответить без Claude
+## Questions you must answer without Claude
 
-- Почему эффект растёт как 1/r³, а не 1/r²?
-- Почему у KOI-54 нет затмений?
-- Почему i и ω из подгонки ненадёжны, а e надёжен?
-- Чего модель не учитывает и как это видно в остатках?
+- Why does the effect grow as 1/r³ and not 1/r²?
+- Why does KOI-54 have no eclipses?
+- Why are i and ω from the fit unreliable while e is reliable?
+- What does the model leave out, and how does that show up in the residuals?

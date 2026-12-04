@@ -11,5 +11,5 @@ def analyze(lc=None, ephemeris=None) -> Result:
         figures=[],
         numbers={k: (math.nan, "") for k in REQUIRED_KEYS["tides"]},
         checks=[],
-        explain="Не реализовано.",
+        explain="Not implemented yet.",
     )

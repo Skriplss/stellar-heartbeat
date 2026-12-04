@@ -27,9 +27,9 @@ pio.templates["koi54"] = go.layout.Template(layout=dict(
 ))
 pio.templates.default = "koi54"
 
-FLUX_LABEL = "Нормированный поток (спокойный уровень = 1)"
-TIME_LABEL = "Время, BJD − 2454833 (сут)"
-PHASE_LABEL = "Фаза орбиты (0 = максимум вспышки)"
+FLUX_LABEL = "Normalised flux (quiet level = 1)"
+TIME_LABEL = "Time, BJD − 2454833 (d)"
+PHASE_LABEL = "Orbital phase (0 = brightening maximum)"
 
 
 def _points(x, y, name, color, size=3):
@@ -48,14 +48,14 @@ def lightcurve(df, title=None):
 
 def phase_plot(phase, flux, binned=None, model=None, title=None):
     """Folded curve. binned = (centers, median, err) from stats.bin_phase; model = (phase, flux)."""
-    fig = go.Figure(_points(phase, flux, "точки", COLORS["points"], size=2))
+    fig = go.Figure(_points(phase, flux, "points", COLORS["points"], size=2))
     if binned is not None:
         c, m, e = binned[:3]
         fig.add_trace(go.Scatter(x=c, y=m, error_y=dict(array=e, thickness=1, width=0),
-                                 mode="markers", name="медиана в бине",
+                                 mode="markers", name="bin median",
                                  marker=dict(size=8, color=COLORS["model"])))
     if model is not None:
-        fig.add_trace(go.Scatter(x=model[0], y=model[1], mode="lines", name="модель",
+        fig.add_trace(go.Scatter(x=model[0], y=model[1], mode="lines", name="model",
                                  line=dict(width=2, color=COLORS["flare"])))
     fig.update_layout(title=title, xaxis_title=PHASE_LABEL, yaxis_title=FLUX_LABEL)
     return fig
@@ -65,13 +65,13 @@ def periodogram(freq, power, harmonics=None, f_orb=None, in_harmonics=False, tit
     """Periodogram. harmonics = list of n: dashed lines at n * f_orb, labelled n.
     in_harmonics=True puts f / f_orb on the x axis (then the lines sit on integers)."""
     x = np.asarray(freq) / f_orb if in_harmonics else np.asarray(freq)
-    fig = go.Figure(go.Scatter(x=x, y=power, mode="lines", name="мощность",
+    fig = go.Figure(go.Scatter(x=x, y=power, mode="lines", name="power",
                                line=dict(width=1.5, color=COLORS["Kepler"])))
     if harmonics is not None and f_orb is not None:
         for n in harmonics:
             fig.add_vline(x=n if in_harmonics else n * f_orb, line=dict(width=1, dash="dot", color="#888888"),
                           annotation_text=str(n), annotation_position="top")
     fig.update_layout(title=title, showlegend=False,
-                      xaxis_title="f / f_orb (номер гармоники орбиты)" if in_harmonics else "Частота (1/сут)",
-                      yaxis_title="Мощность Ломба–Скаргла (доля дисперсии)")
+                      xaxis_title="f / f_orb (orbital harmonic number)" if in_harmonics else "Frequency (1/d)",
+                      yaxis_title="Lomb–Scargle power (fraction of variance)")
     return fig

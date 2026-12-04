@@ -75,7 +75,7 @@ def find_t0(time, flux, period):
         if win.sum() >= 0.8 * 4.0 / step and np.max(np.diff(time[win]), initial=0.0) < 0.25:
             return float(time[win][np.argmax(smooth[win])])
         n += 1
-    raise RuntimeError("Не нашлось ни одной полностью покрытой вспышки")
+    raise RuntimeError("No fully covered brightening found")
 
 
 def _remove_outliers_and_normalise(df, period, t0):
@@ -123,7 +123,7 @@ def load_kepler():
     CACHE.mkdir(exist_ok=True)
     search = lk.search_lightcurve(TARGET, mission="Kepler", author="Kepler", exptime=1800)
     if len(search) == 0:
-        raise RuntimeError(f"MAST не вернул кривых Kepler для {TARGET}")
+        raise RuntimeError(f"MAST returned no Kepler light curves for {TARGET}")
     lcs = search.download_all(download_dir=str(CACHE), quality_bitmask="none", flux_column="pdcsap_flux")
     parts = []
     for lc in lcs:
@@ -184,7 +184,7 @@ def load_tess():
                                    "mission": "TESS", "segment": sector,
                                    "cadence_min": round(float(np.median(np.diff(t))) * 1440, 1)}))
     if not parts:
-        warnings.warn(f"TESS: для {TARGET} данных нет, возвращаю пустую таблицу")
+        warnings.warn(f"TESS: no data for {TARGET}, returning an empty table")
         return pd.DataFrame(columns=COLUMNS)
 
     df = pd.concat(parts, ignore_index=True).sort_values("time_bjd", ignore_index=True)

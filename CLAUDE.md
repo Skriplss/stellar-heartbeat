@@ -1,57 +1,57 @@
-# CLAUDE.md — хакатон, KOI-54 («звезда-сердцебиение»)
+# CLAUDE.md — hackathon, KOI-54 (the "heartbeat star")
 
-Этот файл читает каждый участник и каждая сессия Claude перед тем, как писать код. Если указание в чате противоречит этому файлу, сначала спроси Дмитрия.
+Every team member and every Claude session reads this file before writing code. If an instruction in chat contradicts this file, ask Dmytro first.
 
-## Что делаем
+## What we are building
 
-Веб-приложение на Streamlit про звезду KOI-54 (HD 187091, KIC 8112039). Отвечаем на три вопроса презентующего:
+A Streamlit web app about the star KOI-54 (HD 187091, KIC 8112039). It answers the presenter's three questions:
 
-1. **Периодичность**: есть ли период и какой.
-2. **Амплитуда**: насколько меняется яркость.
-3. **Профиль**: как выглядит изменение во времени и почему.
+1. **Periodicity**: is there a period, and what is it.
+2. **Amplitude**: how much does the brightness change.
+3. **Profile**: what does the change look like over time, and why.
 
-**Объект.** Две почти одинаковые горячие звезды класса A (около 8500 и 8800 K, массы около 2,3–2,4 M☉) на очень вытянутой орбите: e = 0,83, период 41,8 сут. Плоскость орбиты почти «лицом к нам», i ≈ 5,5°, поэтому затмений нет. В момент сближения (периастр) звёзды растягивают друг друга приливом и нагревают друг друга светом. Система вспыхивает примерно на 0,7%, и кривая похожа на кардиограмму. Прилив раскачивает в звёздах колебания ровно на 90-й и 91-й гармонике орбитальной частоты, а их биения дают узор с амплитудой около 0,1%.
+**The object.** Two nearly identical hot A-type stars (about 8500 and 8800 K, masses about 2.3–2.4 M☉) on a very elongated orbit: e = 0.83, period 41.8 d. The orbit is seen almost face-on, i ≈ 5.5°, so there are no eclipses. At closest approach (periastron) the stars stretch each other by tides and heat each other with their light. The system brightens by about 0.7%, and the light curve looks like an electrocardiogram. The tides drive oscillations in the stars at exactly the 90th and 91st harmonics of the orbital frequency, and their beating makes a pattern with an amplitude of about 0.1%.
 
-Источник всех каталожных цифр: Welsh et al. 2011, ApJS 197, 4 — https://arxiv.org/abs/1102.1730
+Source of all catalog numbers: Welsh et al. 2011, ApJS 197, 4 — https://arxiv.org/abs/1102.1730
 
-Жюри проверяет **понимание, а не код**. Пиши простой и явный numpy/scipy/astropy, который автор модуля объяснит строчка за строчкой. Никаких «чёрных ящиков» без согласия Дмитрия.
+The jury checks **understanding, not code**. Write simple, explicit numpy/scipy/astropy that the module's author can explain line by line. No "black boxes" without Dmytro's consent.
 
-## Кто за что отвечает
+## Who owns what
 
-| Папка | Владелец | Задача |
+| Folder | Owner | Task |
 |---|---|---|
-| `core/`, `app.py`, `scripts/` | Дмитрий | каркас: данные, кэш, статистика, контракт, графики, приложение |
-| `modules/period/` | A | период и амплитуда вспышек |
-| `modules/profile/` | B | форма вспышки и модель приливов → e, i, ω |
-| `modules/tides/` | C | приливные колебания на гармониках орбиты |
-| `modules/visual/` | Дмитрий (D) | визуализация системы: орбита, звёзды, анимация (`tasks/task_D_visual.md`) |
+| `core/`, `app.py`, `scripts/` | Dmytro | skeleton: data, cache, statistics, contract, plots, app |
+| `modules/period/` | A | period and amplitude of the brightenings |
+| `modules/profile/` | B | brightening shape and tidal model → e, i, ω |
+| `modules/tides/` | C | tidal oscillations at orbital harmonics |
+| `modules/visual/` | Dmytro (D) | system visualisation: orbit, stars, animation (`tasks/task_D_visual.md`) |
 
-Редактируй **только свою папку** и свой `notebooks/<имя>/`. Если в `core/` что-то не так, скажи Дмитрию, сам не правь.
+Edit **only your own folder** and your `notebooks/<name>/`. If something is wrong in `core/`, tell Dmytro; do not fix it yourself.
 
-## Структура репо
+## Repository layout
 
 ```
 core/
-  catalog.py     # каталожные значения KOI-54 с источниками, эфемерида по умолчанию
-  data.py        # load_kepler(), load_tess(), load_all(), detrend(), перевод времени
+  catalog.py     # KOI-54 catalog values with sources, default ephemeris
+  data.py        # load_kepler(), load_tess(), load_all(), detrend(), time conversions
   stats.py       # mad_sigma(), zscore(), find_runs(), bin_phase(), fold(), lomb_scargle()
-  orbit.py       # уравнение Кеплера, истинная аномалия, модель вспышки Kumar et al. 1995
+  orbit.py       # Kepler's equation, true anomaly, brightening model of Kumar et al. 1995
   contract.py    # Result, Check
-  plotting.py    # единый стиль графиков (plotly)
-  synthetic.py   # фейковая кривая «как KOI-54» для работы без интернета
-modules/period/  modules/profile/  modules/tides/  modules/visual/ (D, не по контракту Result)
-  __init__.py    # экспортирует analyze()
+  plotting.py    # one plot style for everything (plotly)
+  synthetic.py   # fake "KOI-54-like" light curve for working offline
+modules/period/  modules/profile/  modules/tides/  modules/visual/ (D, not bound by the Result contract)
+  __init__.py    # exports analyze()
   analysis.py
-notebooks/<имя>/ # черновики, тут можно всё
-scripts/prefetch.py  # один раз скачать все данные в cache/
-tasks/          # задания A, B, C, D: первое сообщение в Claude для каждого
+notebooks/<name>/ # drafts, anything goes here
+scripts/prefetch.py  # download all data into cache/ once
+tasks/          # tasks A, B, C, D: the first message to Claude for each member
 app.py
-cache/           # FITS-файлы, в git не коммитим
+cache/           # FITS files, never committed
 ```
 
-## Контракт
+## Contract
 
-Каждый модуль экспортирует ровно одну функцию:
+Every module exports exactly one function:
 
 ```python
 from core.contract import Result, Check
@@ -59,66 +59,66 @@ from core.contract import Result, Check
 def analyze(lc=None, ephemeris=None) -> Result: ...
 ```
 
-`lc=None` значит загрузить через `core.data.load_all()`. `ephemeris=None` значит взять `core.catalog.EPHEMERIS`. Так модули не зависят друг от друга: B и C работают с каталожным периодом с первого дня, а в конце Дмитрий подставит период, измеренный A.
+`lc=None` means load via `core.data.load_all()`. `ephemeris=None` means use `core.catalog.EPHEMERIS`. This keeps modules independent: B and C work with the catalog period from day one, and at the end Dmytro plugs in the period measured by A.
 
-`Result` и `Check` описаны в `core/contract.py`. Поля не добавляй, если чего-то не хватает, спроси Дмитрия.
+`Result` and `Check` are defined in `core/contract.py`. Do not add fields; if something is missing, ask Dmytro.
 
-**Обязательные ключи в `Result.numbers`** (из них собирается сводная вкладка для презентующего):
+**Required keys in `Result.numbers`** (the presenter's summary tab is built from them):
 
-| Модуль | Ключи |
+| Module | Keys |
 |---|---|
 | period | `period`, `period_err`, `t0`, `amplitude`, `amplitude_scatter`, `amplitude_kepler`, `amplitude_tess` |
 | profile | `e`, `i`, `omega`, `fwhm`, `rise_time`, `decay_time`, `asymmetry`, `periastron_distance_rstar` |
 | tides | `f1`, `f2`, `f1_harmonic`, `f2_harmonic`, `beat_period`, `beat_amplitude`, `n_modes`, `n_harmonic` |
 
-Значение всегда пара `(число, "единица")`, например `"period": (41.805, "d")`.
+A value is always a pair `(number, "unit")`, e.g. `"period": (41.805, "d")`.
 
-## Правила по данным
+## Data rules
 
-- Загружай кривые **только** через `core.data`. Никаких `lk.search_lightcurve` внутри модулей: это мимо кэша и маски качества.
-- **Не вызывай `lc.flatten()`.** Окно по умолчанию (101 точка Kepler ≈ 2 сут) сравнимо с шириной вспышки и съест её. Тренды убирает `core.data.detrend()` способом из статьи Welsh: вспышки маскируются (фаза ±0,1 от периастра), каждый непрерывный кусок данных аппроксимируется полиномом низкой степени, и кривая делится на него.
-- Звезда яркая (V = 8,38) и в Kepler насыщена: часть пикселей «перетекает». Относительная фотометрия при этом нормальная, но отдельные выбросы бывают. Убирай их по MAD, а не руками.
-- Шкалы времени: Kepler `BKJD = BJD − 2454833`, TESS `BTJD = BJD − 2457000`. Kepler и TESS на одной оси только в BJD через `core.data`. В подписи оси всегда указывай шкалу.
-- Константы бери из `astropy.constants` и `astropy.units`, руками не набирай.
-- В коде глубины и амплитуды храни как доли (0,007). В ppm или % переводи только для показа и пиши единицу.
-- Имена: шум — `sigma`, постоянная Стефана–Больцмана — `const.sigma_sb`. Одно имя для двух вещей не использовать.
+- Load light curves **only** through `core.data`. No `lk.search_lightcurve` inside modules: that bypasses the cache and the quality mask.
+- **Never call `lc.flatten()`.** Its default window (101 Kepler points ≈ 2 d) is comparable to the brightening width and will eat it. Trends are removed by `core.data.detrend()` following Welsh et al.: brightenings are masked (phase ±0.1 around periastron), each continuous chunk of data is fitted with a low-order polynomial, and the curve is divided by it.
+- The star is bright (V = 8.38) and saturated in Kepler: some pixels "bleed". Relative photometry is still fine, but occasional outliers happen. Remove them by MAD, not by hand.
+- Time scales: Kepler `BKJD = BJD − 2454833`, TESS `BTJD = BJD − 2457000`. Kepler and TESS share an axis only in BJD via `core.data`. Always state the time scale in the axis label.
+- Take constants from `astropy.constants` and `astropy.units`; never type them by hand.
+- In code, store depths and amplitudes as fractions (0.007). Convert to ppm or % only for display, and write the unit.
+- Names: noise is `sigma`, the Stefan–Boltzmann constant is `const.sigma_sb`. Never use one name for two things.
 
-## Правила по статистике
+## Statistics rules
 
-- Шум: `core.stats.mad_sigma`, а не `np.std`, если в данных есть вспышки.
-- Фаза: `core.stats.fold(time, period, t0)` возвращает фазу от −0,5 до 0,5, вспышка около 0.
-- Периодограмма: `core.stats.lomb_scargle(time, flux)` возвращает частоты в 1/сут, мощность и FAP.
-- Частоты приливных колебаний пиши ещё и в единицах орбитальной частоты, `f / f_orb`: смысл именно в том, что это целые числа.
-- **Не вычитай вспышку «шаблоном по фазе» с мелкими бинами.** Колебания идут ровно на гармониках орбиты, поэтому мелкий шаблон их тоже вычтет. Вспышку убирают только гладкой физической моделью `core.orbit.heartbeat_model`.
-- Модель вспышки одна на всех и лежит в `core/orbit.py`. Своё уравнение Кеплера в модулях не пиши.
+- Noise: `core.stats.mad_sigma`, not `np.std`, whenever the data contain brightenings.
+- Phase: `core.stats.fold(time, period, t0)` returns phase from −0.5 to 0.5, brightening near 0.
+- Periodogram: `core.stats.lomb_scargle(time, flux)` returns frequencies in 1/d, power and the false-alarm level.
+- Also give tidal oscillation frequencies in units of the orbital frequency, `f / f_orb`: the whole point is that these are integers.
+- **Do not subtract the brightening with a "phase template" of fine bins.** The oscillations sit exactly on orbital harmonics, so a fine template removes them too. The brightening is removed only with the smooth physical model `core.orbit.heartbeat_model`.
+- There is one brightening model for everyone, in `core/orbit.py`. Do not write your own Kepler solver in a module.
 
-## Графики
+## Plots
 
-- Только через `core.plotting`, чтобы приложение выглядело одним продуктом.
-- У каждой оси подпись с единицами, у оси времени ещё и шкала (BJD − 2454833 и т. п.).
-- События отмечай прямо на графике: пик, начало, конец, гармоника 90/91. Презентующий будет на них показывать.
+- Only through `core.plotting`, so the app looks like one product.
+- Every axis has a label with units; the time axis also names its scale (BJD − 2454833 etc.).
+- Mark events directly on the plot: peak, start, end, harmonic 90/91. The presenter will point at them.
 
-## Поле `explain`
+## The `explain` field
 
-3–5 коротких фраз, которые можно прочитать вслух человеку без астрономии: что видим, почему оно так выглядит, какое число получили и как оно соотносится с каталогом. Каждое число с единицей, каждый термин с пояснением в полфразы.
+3–5 short sentences that can be read aloud to someone with no astronomy background: what we see, why it looks like that, which number we got and how it compares with the catalog. Every number with its unit, every term with a half-sentence explanation.
 
-## Порядок работы
+## Workflow
 
-1. Пока данные качаются или если MAST лежит, работай на `core.synthetic.make_koi54_like()`.
-2. Исследуй в `notebooks/<имя>/`.
-3. Перенеси рабочий код в `modules/<имя>/analysis.py` и верни `Result`.
-4. Перед пушем `python -m modules.<имя>` должен отработать от начала до конца.
-5. Ветка `feat/<имя>`, в `main` вливает только Дмитрий.
-6. Новые зависимости только после согласования с Дмитрием.
+1. While data are downloading, or if MAST is down, work on `core.synthetic.make_koi54_like()`.
+2. Explore in `notebooks/<name>/`.
+3. Move working code into `modules/<name>/analysis.py` and return a `Result`.
+4. Before pushing, `python -m modules.<name>` must run end to end.
+5. Branch `feat/<name>`; only Dmytro merges into `main`.
+6. New dependencies only after agreeing with Dmytro.
 
-## Когда модуль готов
+## A module is done when
 
-- `analyze()` отрабатывает и возвращает все обязательные ключи.
-- Каждый `Check` сходится с каталогом в заявленных пределах, или в `explain` объяснено, почему нет.
-- Автор может объяснить каждый шаг без Claude. Жюри будет спрашивать.
+- `analyze()` runs and returns all required keys.
+- Every `Check` agrees with the catalog within the stated tolerance, or `explain` says why not.
+- The author can explain every step without Claude. The jury will ask.
 
-## Чекпоинты
+## Checkpoints
 
-- Конец дня 1: реальные цифры в notebook, показаны Дмитрию.
-- Конец дня 2: модуль возвращает `Result` и виден в приложении.
-- День 3, полдень: код заморожен. Дальше только подписи, графики, репетиция.
+- End of day 1: real numbers in a notebook, shown to Dmytro.
+- End of day 2: the module returns a `Result` and shows up in the app.
+- Day 3, noon: code freeze. After that only labels, plots, rehearsal.

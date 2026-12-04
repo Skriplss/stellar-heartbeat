@@ -57,12 +57,12 @@ class Result:
 
 def validate(result: Result, required_keys) -> Result:
     """Raise ValueError if a required key is missing or a value is not a (float, str) pair."""
-    problems = [f"нет ключа {k!r}" for k in required_keys if k not in result.numbers]
+    problems = [f"missing key {k!r}" for k in required_keys if k not in result.numbers]
     for k, v in result.numbers.items():
         ok = (isinstance(v, tuple) and len(v) == 2 and isinstance(v[1], str)
               and isinstance(v[0], (int, float)) and not isinstance(v[0], bool))
         if not ok:
-            problems.append(f"{k!r}: ожидается (число, 'единица'), получено {v!r}")
+            problems.append(f"{k!r}: expected (number, 'unit'), got {v!r}")
     if problems:
         raise ValueError(f"{result.module}: " + "; ".join(problems))
     return result

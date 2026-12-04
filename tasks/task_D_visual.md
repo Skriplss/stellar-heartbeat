@@ -1,42 +1,42 @@
-# Задание D: визуализация системы KOI-54 (Дмитрий)
+# Task D: visualising the KOI-54 system (Dmytro)
 
-> Заведено, не начато. Детали допишу, когда A, B и C выдадут первые числа.
+> Created, not started. Details to be filled in once A, B and C have first numbers.
 
-Вставь этот текст первым сообщением в Claude. Перед этим Claude должен прочитать `CLAUDE.md` в корне репо.
+Paste this text as your first message to Claude. Before that, Claude must read `CLAUDE.md` in the repo root.
 
 ---
 
-Я отвечаю за модуль `modules/visual/` и вкладку приложения с визуализацией. Работаю в нём, в `app.py` и в `notebooks/D/`. Модули A, B и C не трогаю, беру только их `Result.numbers`.
+I own the module `modules/visual/` and the visualisation tab of the app. I work there, in `app.py` and in `notebooks/D/`. I do not touch modules A, B and C; I only read their `Result.numbers`.
 
-## Идея
+## Idea
 
-Сделать «солнечную систему» KOI-54: две звезды на вытянутой орбите, которые можно крутить и анимировать, и связать картинку с кривой блеска. Звёзды сближаются, и в тот же момент на графике рядом бьётся «сердце». Это вау-слайд для начала и конца презентации.
+Build a "solar system" view of KOI-54: two stars on an elongated orbit that you can rotate and animate, linked to the light curve. As the stars come close, the "heart" beats on the plot next to them at the same moment. This is the wow slide for the opening and the end of the presentation.
 
-## Что должно быть на экране (черновик)
+## What should be on screen (draft)
 
-- Две звезды в масштабе: радиусы, расстояние в периастре около 6 R★, в апоастре во много раз больше. Цвет по температуре 8500 и 8800 K (чёрное тело → RGB), а не «просто белые».
-- Орбита с e, i, ω от модуля B, период и t0 от A. Пока их нет, берутся значения из `core.catalog`.
-- Анимация по времени с ползунком. Рядом кривая блеска, на ней бегущая отметка «сейчас».
-- В периастре: приливное вытягивание (утрированно, с подписью «масштаб ×N») и нагрев.
-- Вид «с Земли»: орбита почти лицом к нам (i ≈ 5,5°), поэтому затмений нет. Переключатель «вид сверху / вид с Земли».
-- Опционально: «звон» звёзд (колебания на 90-й и 91-й гармониках от C) как пульсация поверхности, сильно утрированная.
+- Two stars to scale: radii, a periastron distance of about 6 R★, many times larger at apastron. Colour from temperature, 8500 and 8800 K (blackbody → RGB), not "just white".
+- The orbit with e, i, ω from module B, period and t0 from A. Until they exist, use the values from `core.catalog`.
+- Animation in time with a slider. Next to it the light curve with a moving "now" marker.
+- At periastron: tidal stretching (exaggerated, labelled "scale ×N") and heating.
+- "View from Earth": the orbit is almost face-on (i ≈ 5.5°), hence no eclipses. A switch "top view / view from Earth".
+- Optional: the stars "ringing" (oscillations at the 90th and 91st harmonics from C) as a strongly exaggerated pulsation of the surface.
 
-## Технологии (решить на старте)
+## Technology (decide at the start)
 
-- Сначала Plotly (3D-сцена плюс кадры анимации). Новых зависимостей нет, стиль общий через `core.plotting`.
-- Если Plotly не вытянет красоту: свой компонент Streamlit на three.js. Это новая зависимость, перед ней supply-chain-проверка.
+- Plotly first (a 3D scene plus animation frames). No new dependencies, shared style via `core.plotting`.
+- If Plotly cannot make it beautiful: a custom Streamlit component on three.js. That is a new dependency and needs a supply-chain check first.
 
-## Физика, которую надо уметь объяснить
+## Physics you must be able to explain
 
-- Орбита считается через `core.orbit` (уравнение Кеплера, истинная аномалия, r/a). Свою кинематику не писать.
-- Обе звезды обращаются вокруг общего центра масс, их расстояния до него обратно пропорциональны массам.
-- Почему в периастре звёзды движутся быстрее (второй закон Кеплера), и как это видно на анимации.
+- The orbit is computed with `core.orbit` (Kepler's equation, true anomaly, r/a). Do not write your own kinematics.
+- Both stars orbit their common centre of mass; their distances from it are inversely proportional to their masses.
+- Why the stars move faster at periastron (Kepler's second law), and how that shows in the animation.
 
-## Ловушки
+## Traps
 
-- Утрирование (размеры, вытягивание, амплитуды) всегда подписывать на экране, иначе жюри примет его за данные.
-- Время анимации синхронизировать с тем же t0 и периодом, что у кривой блеска.
+- Always label exaggeration (sizes, stretching, amplitudes) on screen, otherwise the jury will take it for data.
+- Synchronise the animation time with the same t0 and period as the light curve.
 
-## Что вернуть
+## What to return
 
-Пока не определено. Скорее всего это функция, которая отдаёт фигуру Plotly, и вкладка «Система» в `app.py`. Обязательных ключей в контракте нет.
+Not decided yet. Most likely a function that returns a Plotly figure, plus a "System" tab in `app.py`. No required keys in the contract.

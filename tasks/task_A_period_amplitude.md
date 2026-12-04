@@ -1,65 +1,65 @@
-# Задание A: период и амплитуда вспышек KOI-54
+# Task A: period and amplitude of the KOI-54 brightenings
 
-Вставь этот текст первым сообщением в Claude. Перед этим Claude должен прочитать `CLAUDE.md` в корне репо.
+Paste this text as your first message to Claude. Before that, Claude must read `CLAUDE.md` in the repo root.
 
 ---
 
-Я отвечаю за модуль `modules/period/`. Работаю только в нём и в `notebooks/A/`. Каркас (`core/`) уже готов, его не трогаем.
+I own the module `modules/period/`. I work only there and in `notebooks/A/`. The skeleton (`core/`) is ready; we do not touch it.
 
-## Что нужно получить
+## What to deliver
 
-На первые два вопроса презентующего:
-1. **Есть ли период и какой.** Орбитальный период KOI-54 с ошибкой, измеренный нами, а не взятый из каталога.
-2. **Какая амплитуда.** Высота вспышки над спокойным уровнем, её разброс от вспышки к вспышке, и Kepler против TESS.
+Answers to the presenter's first two questions:
+1. **Is there a period, and what is it.** The orbital period of KOI-54 with an error bar, measured by us, not taken from the catalog.
+2. **What is the amplitude.** The height of the brightening above the quiet level, its scatter from one brightening to the next, and Kepler versus TESS.
 
-## Шаги
+## Steps
 
-**1. Данные.** `core.data.load_all()`, затем `core.data.detrend()` с каталожной эфемеридой. Пока данные не скачались, работай на `core.synthetic.make_koi54_like()`: там истинный период известен, это проверка, что метод работает.
+**1. Data.** `core.data.load_all()`, then `core.data.detrend()` with the catalog ephemeris. Until the data are downloaded, work on `core.synthetic.make_koi54_like()`: the true period is known there, which checks that the method works.
 
-**2. Период, способ 1: периодограмма.** `core.stats.lomb_scargle` на очищенной кривой Kepler. Вспышка совсем не синусоида, поэтому вместо одного пика будет «гребёнка» на f_orb, 2·f_orb, 3·f_orb… Самый высокий пик **не обязан** быть основной частотой. Найди шаг гребёнки и покажи на графике, что пики стоят на целых кратных одной частоты. Отдельно будут видны пики около 2,15 и 2,18 1/сут: это приливные колебания, ими занимается C, ты их только подпиши.
+**2. Period, method 1: periodogram.** `core.stats.lomb_scargle` on the cleaned Kepler curve. The brightening is nothing like a sinusoid, so instead of one peak you get a "comb" at f_orb, 2·f_orb, 3·f_orb… The highest peak is **not necessarily** the fundamental. Find the spacing of the comb and show on the plot that the peaks sit on integer multiples of one frequency. You will also see peaks near 2.15 and 2.18 1/d: those are the tidal oscillations, C handles them; just label them.
 
-**3. Период, способ 2: моменты вспышек (основной).**
-- Найди каждую вспышку: `zscore` по `mad_sigma`, `find_runs(z, k=3, n=3)`.
-- Момент максимума каждой вспышки уточни параболой по нескольким точкам у вершины, с ошибкой.
-- Пронумеруй вспышки n = 0, 1, 2… (пропуски в данных = пропущенные номера, считай по каталожному периоду).
-- Линейная регрессия t_n = t0 + n·P даёт P и t0 с ошибками.
-- Построй **диаграмму O − C** (наблюдённое минус вычисленное время каждой вспышки). Если точки лежат горизонтально около нуля, период постоянный. Это хороший слайд.
+**3. Period, method 2: brightening times (the main one).**
+- Find every brightening: `zscore` with `mad_sigma`, then `find_runs(z, k=3, n=3)`.
+- Refine the time of each maximum with a parabola through a few points near the top, with an error.
+- Number the brightenings n = 0, 1, 2… (gaps in the data = skipped numbers; count using the catalog period).
+- A linear fit t_n = t0 + n·P gives P and t0 with errors.
+- Draw the **O − C diagram** (observed minus computed time of each brightening). If the points lie flat around zero, the period is constant. This makes a good slide.
 
-**4. Kepler + TESS.** Между Kepler (до 2013) и TESS (с 2019) несколько лет. Проверь, что число циклов в разрыве определяется однозначно: ошибка периода × число циклов должна быть намного меньше P/2. Если да, добавь моменты вспышек TESS в ту же регрессию. Длинная база сильно уточняет период: покажи ошибку P только по Kepler и по Kepler+TESS.
+**4. Kepler + TESS.** There are several years between Kepler (until 2013) and TESS (from 2019). Check that the number of cycles across the gap is unambiguous: period error × number of cycles must be much smaller than P/2. If so, add the TESS brightening times to the same fit. The long baseline sharpens the period a lot: show the error of P from Kepler alone and from Kepler+TESS.
 
-**5. Амплитуда.**
-- Для каждой вспышки: максимум минус спокойный уровень (медиана на фазах от 0,2 до 0,4 по модулю, то есть вдали от вспышки).
-- Средняя амплитуда и разброс (MAD) отдельно для Kepler и для TESS.
-- Kepler видит в основном видимый свет (430–890 нм), TESS — красный и ближний ИК (600–1000 нм). Если амплитуды заметно различаются, это не ошибка. Звёзды горячие (~8500 K), часть вспышки — нагрев звёзд друг другом, и в разных цветах он выглядит по-разному. Сформулируй это как гипотезу, а не как факт.
-- Учти шаг TESS: в полнокадровых снимках 30, 10 или 3,3 мин в зависимости от года. Вспышка шириной порядка суток от этого почти не страдает, но проверь.
+**5. Amplitude.**
+- For each brightening: maximum minus the quiet level (median at |phase| from 0.2 to 0.4, i.e. far from the brightening).
+- Mean amplitude and scatter (MAD) separately for Kepler and for TESS.
+- Kepler sees mostly visible light (430–890 nm), TESS sees red and near-IR (600–1000 nm). If the amplitudes differ noticeably, that is not a mistake. The stars are hot (~8500 K), part of the brightening is the stars heating each other, and that looks different in different colours. Present this as a hypothesis, not a fact.
+- Mind the TESS cadence: in full-frame images it is 30, 10 or 3.3 min depending on the year. A brightening about a day wide barely suffers from this, but check.
 
-## Сверка с каталогом (Checks)
+## Catalog checks
 
-| Что | Каталог | Источник | Допуск |
+| What | Catalog | Source | Tolerance |
 |---|---|---|---|
-| Период | 41,805 сут | Welsh et al. 2011 | 0,1% |
-| Амплитуда вспышки (Kepler) | ~0,7% | Welsh et al. 2011, «около 0,7%» | 20% |
+| Period | 41.805 d | Welsh et al. 2011 | 0.1% |
+| Brightening amplitude (Kepler) | ~0.7% | Welsh et al. 2011, "about 0.7%" | 20% |
 
-## Ловушки
+## Traps
 
-- **Не вызывай `lc.flatten()`.** Он съест вспышку, используй `core.data.detrend()`.
-- Пики периодограммы на гармониках не являются «другими периодами». Объясни, почему их много.
-- Если вспышка попала на край куска данных или в пропуск, её максимум не определён. Выкидывай такие вспышки и показывай на графике, какие выкинуты.
-- Время только в BJD через `core.data`, иначе Kepler и TESS разъедутся на годы.
+- **Never call `lc.flatten()`.** It eats the brightening; use `core.data.detrend()`.
+- Periodogram peaks at harmonics are not "other periods". Explain why there are many.
+- If a brightening falls on the edge of a data chunk or into a gap, its maximum is undefined. Drop such brightenings and show on the plot which ones were dropped.
+- Time only in BJD via `core.data`, otherwise Kepler and TESS drift apart by years.
 
-## Что вернуть
+## What to return
 
-`analyze()` → `Result` с ключами `period`, `period_err`, `t0`, `amplitude`, `amplitude_scatter`, `amplitude_kepler`, `amplitude_tess`. Графики:
-1. Полная кривая с отмеченными найденными вспышками.
-2. Периодограмма с гребёнкой гармоник.
-3. Диаграмма O − C.
-4. Все вспышки, наложенные друг на друга по фазе, Kepler и TESS разными цветами.
+`analyze()` → `Result` with keys `period`, `period_err`, `t0`, `amplitude`, `amplitude_scatter`, `amplitude_kepler`, `amplitude_tess`. Figures:
+1. The full light curve with the detected brightenings marked.
+2. The periodogram with the comb of harmonics.
+3. The O − C diagram.
+4. All brightenings overlaid in phase, Kepler and TESS in different colours.
 
-`explain`, примерно так: «Звезда вспыхивает каждые 41,8 суток, это момент максимального сближения двух звёзд. Мы засекли время N вспышек и получили период X ± Y суток; каталог даёт 41,805. Во вспышке яркость растёт на Z%.»
+`explain`, roughly: "The star brightens every 41.8 days, at the moment the two stars come closest. We timed N brightenings and got a period of X ± Y days; the catalog gives 41.805. During a brightening the star gets Z% brighter."
 
-## Вопросы, на которые надо уметь ответить без Claude
+## Questions you must answer without Claude
 
-- Почему периодограмма показывает много пиков, если период один?
-- Что такое O − C и что значило бы, если бы точки шли по наклонной или по параболе?
-- Почему Kepler+TESS дают период точнее, чем один Kepler?
-- Почему амплитуда в TESS может отличаться от Kepler?
+- Why does the periodogram show many peaks if there is only one period?
+- What is O − C, and what would it mean if the points lay on a slope or a parabola?
+- Why do Kepler+TESS give a more precise period than Kepler alone?
+- Why can the amplitude in TESS differ from Kepler?

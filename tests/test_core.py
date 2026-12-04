@@ -111,7 +111,7 @@ def test_validate_catches_bad_value_type():
 
 
 def test_check_rel_diff_and_ok():
-    c = contract.Check("Период", 41.81, 41.805, "d", "Welsh+2011", 0.001)
+    c = contract.Check("Period", 41.81, 41.805, "d", "Welsh+2011", 0.001)
     assert c.rel_diff == pytest.approx(0.005 / 41.805)
     assert c.ok
     assert not contract.Check("x", math.nan, 1.0, "", "", 0.1).ok

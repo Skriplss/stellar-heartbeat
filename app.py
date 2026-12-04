@@ -9,10 +9,10 @@ from core import catalog, data, plotting, stats
 from core.contract import REQUIRED_KEYS, validate
 from core.synthetic import make_koi54_like
 
-st.set_page_config(page_title="KOI-54 — звезда-сердцебиение", layout="wide")
+st.set_page_config(page_title="KOI-54 — the heartbeat star", layout="wide")
 
 
-@st.cache_data(show_spinner="Загружаю кривые блеска…")
+@st.cache_data(show_spinner="Loading light curves…")
 def get_lightcurve():
     """Real data from cache/MAST; if that fails, the synthetic curve (and a flag saying so)."""
     try:
@@ -22,7 +22,7 @@ def get_lightcurve():
         return df, truth["t0"], f"{type(exc).__name__}: {exc}"
 
 
-@st.cache_data(show_spinner="Считаю модуль…")
+@st.cache_data(show_spinner="Running module…")
 def run_module(name):
     """Call modules.<name>.analyze(). Returns (result, error_text)."""
     import importlib
@@ -45,9 +45,9 @@ def fmt(value, unit):
 def show_result(name, title):
     res, err = run_module(name)
     if not is_ready(res):
-        st.info(f"Модуль «{title}» в работе.")
+        st.info(f"Module “{title}” is in progress.")
         if err:
-            st.caption(f"Ошибка модуля: {err}")
+            st.caption(f"Module error: {err}")
         if res is None:
             return
     if res.explain:
@@ -58,59 +58,59 @@ def show_result(name, title):
         else:
             st.plotly_chart(fig, width="stretch")
     col1, col2 = st.columns(2)
-    col1.subheader("Числа")
-    col1.dataframe(pd.DataFrame([{"величина": k, "значение": fmt(v, u)} for k, (v, u) in res.numbers.items()]),
+    col1.subheader("Numbers")
+    col1.dataframe(pd.DataFrame([{"quantity": k, "value": fmt(v, u)} for k, (v, u) in res.numbers.items()]),
                    hide_index=True, width="stretch")
-    col2.subheader("Сверка с каталогом")
+    col2.subheader("Catalog checks")
     col2.dataframe(checks_table(res.checks), hide_index=True, width="stretch")
 
 
 def checks_table(checks):
-    return pd.DataFrame([{"статус": "✅ сходится" if c.ok else "❌ не сходится", "что": c.name,
-                          "наше": f"{c.ours:.6g} {c.unit}", "каталог": f"{c.catalog:.6g} {c.unit}",
-                          "разница": f"{c.rel_diff:.2%}", "допуск": f"{c.tolerance:.2%}",
-                          "источник": c.source} for c in checks])
+    return pd.DataFrame([{"status": "✅ agrees" if c.ok else "❌ disagrees", "check": c.name,
+                          "ours": f"{c.ours:.6g} {c.unit}", "catalog": f"{c.catalog:.6g} {c.unit}",
+                          "difference": f"{c.rel_diff:.2%}", "tolerance": f"{c.tolerance:.2%}",
+                          "source": c.source} for c in checks])
 
 
-st.title("KOI-54: звезда-сердцебиение")
-st.caption(f"HD {catalog.HD} · KIC {catalog.KIC} · каталог: {catalog.SOURCE}")
+st.title("KOI-54: the heartbeat star")
+st.caption(f"HD {catalog.HD} · KIC {catalog.KIC} · catalog: {catalog.SOURCE}")
 
 df, t0, load_error = get_lightcurve()
 if load_error:
-    st.warning(f"Реальные данные не загрузились ({load_error}). Показываю синтетическую кривую.")
+    st.warning(f"Real data could not be loaded ({load_error}). Showing the synthetic light curve.")
 
-tabs = st.tabs(["Обзор", "Период и амплитуда", "Профиль", "Приливные колебания", "Сводка для слайда"])
+tabs = st.tabs(["Overview", "Period & amplitude", "Profile", "Tidal oscillations", "Slide summary"])
 
 with tabs[0]:
-    detrended = st.toggle("После удаления трендов (detrend, метод Welsh et al. 2011)", value=True)
+    detrended = st.toggle("Trends removed (detrend, Welsh et al. 2011 method)", value=True)
     shown = data.detrend(df, catalog.PERIOD, t0) if detrended else df
-    fig = plotting.lightcurve(shown, title="Полная кривая блеска")
+    fig = plotting.lightcurve(shown, title="Full light curve")
     st.plotly_chart(fig, width="stretch")
 
-    st.subheader("Одна вспышка крупно")
+    st.subheader("One brightening up close")
     peaks = t0 + catalog.PERIOD * np.arange(0, int((df.time_bjd.max() - t0) / catalog.PERIOD) + 1)
     peaks = [p for p in peaks if (np.abs(df.time_bjd - p) < 0.5).sum() > 10]
-    k = st.slider("Номер вспышки", 0, len(peaks) - 1, 0)
+    k = st.slider("Brightening number", 0, len(peaks) - 1, 0)
     window = shown[np.abs(shown.time_bjd - peaks[k]) < 3]
-    fig = plotting.lightcurve(window, title=f"Вспышка № {k}")
+    fig = plotting.lightcurve(window, title=f"Brightening #{k}")
     fig.add_vline(x=peaks[k] - plotting.BKJD0, line=dict(dash="dot", color=plotting.COLORS["flare"]),
-                  annotation_text="ожидаемый пик (t0 + n·P)")
+                  annotation_text="expected peak (t0 + n·P)")
     st.plotly_chart(fig, width="stretch")
 
-    st.subheader("Все вспышки по фазе")
+    st.subheader("All brightenings folded in phase")
     phase = stats.fold(shown.time_bjd.values, catalog.PERIOD, t0)
     near = np.abs(phase) < 0.1
     binned = stats.bin_phase(phase[near] * 5, shown.flux.values[near], 101)  # x5: zoom to |phase| < 0.1
     fig = plotting.phase_plot(phase[near], shown.flux.values[near],
-                              binned=(binned[0] / 5, binned[1], binned[2]), title="Сложено с периодом 41,805 сут")
+                              binned=(binned[0] / 5, binned[1], binned[2]), title="Folded with period 41.805 d")
     st.plotly_chart(fig, width="stretch")
 
 with tabs[1]:
-    show_result("period", "Период и амплитуда")
+    show_result("period", "Period & amplitude")
 with tabs[2]:
-    show_result("profile", "Профиль")
+    show_result("profile", "Profile")
 with tabs[3]:
-    show_result("tides", "Приливные колебания")
+    show_result("tides", "Tidal oscillations")
 
 with tabs[4]:
     results = {name: run_module(name)[0] for name in ("period", "profile", "tides")}
@@ -121,23 +121,23 @@ with tabs[4]:
 
     p, pe = num("period", "period"), num("period", "period_err")
     f1, f2 = num("tides", "f1"), num("tides", "f2")
-    hours = lambda f: fmt(24 / f[0], "ч") if f[0] else "—"  # noqa: E731
+    hours = lambda f: fmt(24 / f[0], "h") if f[0] else "—"  # noqa: E731
     rows = [
-        {"вопрос": "Есть ли период и какой?",
-         "ответ": f"{fmt(*p)} ± {fmt(*pe)}; колебания {hours(f1)} и {hours(f2)}",
-         "как получили": "моменты вспышек → t_n = t0 + n·P; периодограмма остатков"},
-        {"вопрос": "Насколько меняется яркость?",
-         "ответ": f"вспышка {fmt(*num('period', 'amplitude'))}, биения {fmt(*num('tides', 'beat_amplitude'))}",
-         "как получили": "максимум минус спокойный уровень; огибающая колебаний 90 и 91"},
-        {"вопрос": "Как выглядит изменение и почему?",
-         "ответ": (f"ширина {fmt(*num('profile', 'fwhm'))}, асимметрия {fmt(*num('profile', 'asymmetry'))}, "
+        {"question": "Is there a period, and what is it?",
+         "answer": f"{fmt(*p)} ± {fmt(*pe)}; oscillations {hours(f1)} and {hours(f2)}",
+         "how we got it": "brightening times → t_n = t0 + n·P; periodogram of residuals"},
+        {"question": "How much does the brightness change?",
+         "answer": f"brightening {fmt(*num('period', 'amplitude'))}, beats {fmt(*num('tides', 'beat_amplitude'))}",
+         "how we got it": "maximum minus quiet level; envelope of the 90/91 oscillations"},
+        {"question": "What does the change look like, and why?",
+         "answer": (f"width {fmt(*num('profile', 'fwhm'))}, asymmetry {fmt(*num('profile', 'asymmetry'))}, "
                    f"e = {fmt(*num('profile', 'e'))}, i = {fmt(*num('profile', 'i'))}"),
-         "как получили": "средний профиль по фазе + модель прилива Kumar et al. 1995"},
+         "how we got it": "mean phase profile + tidal model of Kumar et al. 1995"},
     ]
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-    st.subheader("Все сверки с каталогом")
+    st.subheader("All catalog checks")
     all_checks = [c for r in results.values() if r is not None for c in r.checks]
     if all_checks:
         st.dataframe(checks_table(all_checks), hide_index=True, width="stretch")
     else:
-        st.info("Модули ещё не вернули сверок.")
+        st.info("No module has returned checks yet.")
