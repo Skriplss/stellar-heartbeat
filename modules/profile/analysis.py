@@ -208,11 +208,12 @@ def analyze(lc=None, ephemeris=None) -> Result:
         figures.raw_lightcurve(raw),
         report,
         figures.profile_with_model(kepler, centers, med, err, fit, shape, period, t0),
-        figures.residuals(centers, med, fit, period),
         table,
         figures.kepler_vs_tess(centers, med, tess, period, t0),
-        figures.e_slider(centers, med, fit, period),
-        figures.orientation_grid(fit["e"], period),
+        figures.param_slider(centers, med, fit, period, "e"),
+        figures.param_slider(centers, med, fit, period, "i"),
+        figures.param_slider(centers, med, fit, period, "omega"),
+        figures.orientation_grid(fit["e"], period, centers, med),
         figures.orbit_sketch(fit["e"], a, R_STAR, catalog.RADIUS),
     ]
     figs = [f for f in figs if f is not None]   # no TESS data -> no Kepler/TESS figure

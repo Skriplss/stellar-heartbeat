@@ -21,52 +21,102 @@ def _hours(phase, period):
     return phase * period * 24
 
 
+def _titles(fig, title, subtitle, height=None):
+    """Short title, one grey line of explanation under it, legend on the right above the plot."""
+    fig.update_layout(title=dict(text=title, subtitle=dict(text=subtitle, font=dict(size=13, color="#666666")),
+                                 x=0, xanchor="left", xref="paper"),
+                      margin=dict(t=110), legend=dict(y=1.02, x=1, xanchor="right"))
+    if height:
+        fig.update_layout(height=height)
+    return fig
+
+
+# Kepler turned by 90° every quarter, so every 4th quarter the star fell on the same CCD again.
+# Q0 (10 commissioning days) was taken in the same position as Q1. Colours: categorical slots 4-7 of the
+# core palette (1-3 already mean Kepler, TESS and flare), checked for colour-blind readers; labelled directly.
+ROLL_COLORS = ["#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]
+
+
+def _roll(quarter):
+    """0 for Q0, Q1, Q5, Q9, ... ; 1 for Q2, Q6, ... : the four positions of the telescope."""
+    return 0 if quarter == 0 else (quarter - 1) % 4
+
+
+def _no_webgl(fig):
+    """core.plotting draws points with Scattergl (WebGL); a browser without WebGL shows nothing at all.
+    Swap them for plain Scatter: same look, works everywhere (our point counts are small enough)."""
+    out = go.Figure(layout=fig.layout)
+    for tr in fig.data:
+        out.add_trace(go.Scatter({k: v for k, v in tr.to_plotly_json().items() if k != "type"})
+                      if tr.type == "scattergl" else tr)
+    return out
+
+
 def raw_lightcurve(raw):
     """Before the filters: raw Kepler SAP flux, each quarter at its own level (different CCD), with drifts."""
     kep = raw[(raw.mission == "Kepler") & np.isfinite(raw.flux)]
-    fig = plotting.lightcurve(kep.assign(flux=kep.flux / np.median(kep.flux)),
-                              title="Raw Kepler SAP flux, before our filters: jumps between quarters, drifts")
-    fig.update_layout(yaxis_title="SAP flux / its overall median")
+    kep = kep.assign(x=kep.time_bjd - plotting.BKJD0, flux=kep.flux / np.median(kep.flux))
+    fig = go.Figure()
+    for roll in range(4):
+        part = kep[kep.segment.map(_roll) == roll].iloc[::4]         # every 4th point (~2 h): display only
+        quarters = ", ".join(f"Q{q}" for q in sorted(part.segment.unique()))
+        fig.add_trace(go.Scatter(x=part.x, y=part.flux, mode="markers", name=f"CCD position {roll + 1}: {quarters}",
+                                 marker=dict(size=3, color=ROLL_COLORS[roll]),
+                                 hovertemplate="%{x:.2f} d, %{y:.4f}<extra></extra>"))
+    for q, part in kep.groupby("segment"):
+        fig.add_annotation(x=part.x.median(), y=part.flux.quantile(0.99), text=f"Q{q}", showarrow=False,
+                           yshift=16, font=dict(size=11, color="#666666"))
+    q8 = kep[kep.segment == 8]                                         # a flare in the middle, near level 1
+    spike = q8.loc[q8.flux.idxmax()]
+    fig.add_annotation(x=spike.x, y=spike.flux, text="a flare: +0.7%", ax=0, ay=70, font=dict(size=12),
+                       bgcolor="white")
+    fig.update_layout(xaxis_title=plotting.TIME_LABEL, yaxis_title="SAP flux / its overall median",
+                      margin=dict(b=120))
+    _titles(fig, "Raw Kepler SAP flux, before our filters",
+            "Each quarter the telescope turned by 90° and the star fell on another CCD: the level jumps by up to 6%, "
+            "every 4th quarter it repeats. The spikes are the flares (0.7%).", height=560)
+    fig.update_layout(legend=dict(orientation="h", y=-0.22, x=0, xanchor="left", yanchor="top"))
     return fig
 
 
 def profile_with_model(kepler, centers, med, err, fit, shape, period, t0):
-    """Figure: all cleaned Kepler points folded, the mean profile, the fitted model; peak and widths marked."""
+    """Top: all cleaned Kepler points folded, the mean profile, the fitted model; peak and widths marked.
+    Bottom: residuals data − model — what the model leaves out (tidal oscillations, mutual heating)."""
     phase = stats.fold(kepler.time_bjd.values, period, t0)
     ph, fl = _in_window(phase, kepler.flux.values)
     c, m, e = _in_window(centers, med, err)
     grid = np.linspace(-WINDOW, WINDOW, 2001)
-    fig = plotting.phase_plot(ph, fl, binned=(c, m, e), model=(grid, model_curve(grid, fit, period)),
-                              title=f"Mean brightening, Kepler SAP after our filters "
-                                    f"({len(np.unique(np.round((kepler.time_bjd - t0) / period)))} flares folded) "
-                                    "and the tidal model")
-    marks = [(shape["peak_phase"], "peak"),
-             (shape["half_left"], "half height"), (shape["half_right"], "half height"),
-             (shape["tenth_left"], "10% (start)"), (shape["tenth_right"], "10% (end)")]
-    for x, label in marks:
-        fig.add_vline(x=x, line=dict(width=1, dash="dot", color=plotting.COLORS["flare"]),
-                      annotation_text=label, annotation_position="top")
+    top = _no_webgl(plotting.phase_plot(ph, fl, binned=(c, m, e), model=(grid, model_curve(grid, fit, period))))
+
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.7, 0.3], vertical_spacing=0.04)
+    for trace in top.data:
+        fig.add_trace(trace, row=1, col=1)
+    resid = (m - model_curve(c, fit, period)) * 1e6
+    fig.add_trace(go.Scatter(x=c, y=resid, mode="lines+markers", name="data − model",
+                             marker=dict(size=4, color=plotting.COLORS["model"]),
+                             line=dict(width=1, color=plotting.COLORS["model"])), row=2, col=1)
+    fig.add_hline(y=0, line=dict(width=1, color="#888888"), row=2, col=1)
+
+    marks = [(shape["peak_phase"], "peak", "top"),                    # half height below: no crowding at the top
+             (shape["half_left"], "half height", "bottom"), (shape["half_right"], "half height", "bottom"),
+             (shape["tenth_left"], "10% (start)", "top"), (shape["tenth_right"], "10% (end)", "top")]
+    for x, label, where in marks:
+        fig.add_vline(x=x, line=dict(width=1, dash="dot", color=plotting.COLORS["flare"]), row=1, col=1,
+                      annotation_text=label, annotation_position=where)
     fig.add_annotation(x=0.5 * (shape["half_left"] + shape["half_right"]), y=shape["base"] + shape["amplitude"] / 2,
-                       text=f"FWHM = {shape['fwhm']:.1f} h", showarrow=False, yshift=14)
-    fig.update_xaxes(range=[-WINDOW, WINDOW])
-    return fig
-
-
-def residuals(centers, med, fit, period):
-    """Figure 2: what the model leaves out (tidal oscillations, mutual heating)."""
-    c, m = _in_window(centers, med)
-    r = (m - model_curve(c, fit, period)) * 1e6
-    fig = go.Figure(go.Scatter(x=c, y=r, mode="lines+markers", name="data − model",
-                               marker=dict(size=4, color=plotting.COLORS["model"]),
-                               line=dict(width=1, color=plotting.COLORS["model"])))
-    fig.add_hline(y=0, line=dict(width=1, color="#888888"))
-    ripple = 1 / 90                                  # one cycle of the 90th harmonic, in phase
-    fig.add_vrect(x0=0, x1=ripple, fillcolor=plotting.COLORS["flare"], opacity=0.15, line_width=0,
-                  annotation_text=f"one oscillation, P/90 ≈ {_hours(ripple, period):.0f} h",
+                       text=f"FWHM = {shape['fwhm']:.1f} h", showarrow=False, yshift=14, row=1, col=1)
+    ripple = 1 / 90                                  # one cycle of the 90th orbital harmonic, in phase
+    fig.add_vrect(x0=0, x1=ripple, fillcolor=plotting.COLORS["flare"], opacity=0.15, line_width=0, row=2, col=1,
+                  annotation_text=f"one tidal oscillation, P/90 ≈ {_hours(ripple, period):.0f} h",
                   annotation_position="top left")
-    fig.update_layout(title="Residuals: the ripple is the tidal oscillations (harmonics 90, 91)",
-                      xaxis_title=plotting.PHASE_LABEL, yaxis_title=RESID_LABEL, showlegend=False)
-    fig.update_xaxes(range=[-WINDOW, WINDOW])
+    n_flares = len(np.unique(np.round((kepler.time_bjd - t0) / period)))
+    _titles(fig, f"Mean brightening: {n_flares} Kepler flares on top of each other",
+            "Top: our cleaned SAP points (grey), their median (black), the tidal model (green). "
+            "Bottom: what the model leaves out, the 11-hour tidal oscillations.", height=700)
+    fig.update_yaxes(title_text=plotting.FLUX_LABEL, row=1, col=1,         # a few stray points must not
+                     range=[np.min(m) - 0.0015, np.max(m) + 0.001])          # squash the profile
+    fig.update_yaxes(title_text=RESID_LABEL, row=2, col=1)
+    fig.update_xaxes(title_text=plotting.PHASE_LABEL, range=[-WINDOW, WINDOW], row=2, col=1)
     return fig
 
 
@@ -77,8 +127,9 @@ def numbers_table(shape, model_shape, fit, e_err, e_sys, rp, rp_err):
                 ("fwhm", "width at half height (FWHM)", "h"),
                 ("rise_time", "rise: 10% → peak", "h"),
                 ("decay_time", "decay: peak → 10%", "h"),
-                ("asymmetry", "asymmetry = decay / rise", ""),
-                ("dip_depth", "dip next to the peak", "fraction")]]
+                ("asymmetry", "asymmetry = decay / rise", "")]]
+    rows.append({"quantity": "dip next to the peak", "from the data": f"{1e6 * shape['dip_depth']:.0f}",
+                 "from the model": f"{1e6 * model_shape['dip_depth']:.0f}", "unit": "ppm"})
     rows.append({"quantity": "amplitude", "from the data": f"{100 * shape['amplitude']:.3f}",
                  "from the model": f"{100 * model_shape['amplitude']:.3f}", "unit": "%"})
     rows += [
@@ -106,9 +157,11 @@ def kepler_vs_tess(centers, med, tess, period, t0):
         x, y = _in_window(x, y)
         fig.add_trace(go.Scatter(x=x, y=y, mode="lines+markers", name=name, marker=dict(size=4),
                                  line=dict(width=1.5, color=plotting.COLORS[name])))
-    fig.update_layout(title="Same star, two telescopes: Kepler vs TESS (TESS sees a redder band)",
-                      xaxis_title=plotting.PHASE_LABEL, yaxis_title=plotting.FLUX_LABEL)
-    return fig
+    n_tess = len(np.unique(np.round((tess.time_bjd - t0) / period)))
+    fig.update_layout(xaxis_title=plotting.PHASE_LABEL, yaxis_title=plotting.FLUX_LABEL)
+    return _titles(fig, "Same star, two telescopes: Kepler (2009–13) and TESS (2019–24)",
+                   f"TESS caught only {n_tess} complete flares, so its curve is coarser; "
+                   "it also observes in a redder band.", height=520)
 
 
 def _scaled(g):
@@ -117,34 +170,52 @@ def _scaled(g):
     return (g - edge) / np.max(np.abs(g - edge))
 
 
-def e_slider(centers, med, fit, period):
-    """Interactive: a slider for e redraws the model shape over our profile (only the shape is compared)."""
+SLIDERS = {
+    "e": ("eccentricity e", [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95],
+          "How the orbit's elongation sets the width of the flash"),
+    "i": ("inclination i, deg", [0, 10, 20, 30, 45, 60, 75, 90],
+          "How the tilt of the orbit changes the shape (0° = seen from above, like KOI-54)"),
+    "omega": ("orientation ω, deg", [0, 30, 60, 90, 120, 150, 180],
+              "How the turn of the orbit changes the shape: it only matters when the orbit is tilted"),
+}
+
+
+def _data_scaled(centers, med):
     c, m = _in_window(centers, med)
     edge = np.median(m[np.abs(c) > 0.8 * WINDOW])
-    data_scaled = (m - edge) / (np.max(m) - edge)
+    return c, (m - edge) / (np.max(m) - edge)
+
+
+def param_slider(centers, med, fit, period, name, values=None):
+    """Interactive (task step 6): our profile and the model with one parameter moved by a slider, the others
+    at their fitted values. Only the shape is compared: both are scaled so the peak is 1."""
+    label, default, title = SLIDERS[name]
+    values = sorted(set(default if values is None else values) | {round(float(fit[name]), 3)})
+    c, data = _data_scaled(centers, med)
     grid = np.linspace(-WINDOW, WINDOW, 1001)
-    e_values = sorted(set(np.round(np.arange(0.5, 0.96, 0.05), 2)) | {round(float(fit["e"]), 3)})
 
-    fig = go.Figure(go.Scatter(x=c, y=data_scaled, mode="markers", name="KOI-54, Kepler",
+    fig = go.Figure(go.Scatter(x=c, y=data, mode="markers", name="KOI-54, Kepler",
                                marker=dict(size=4, color=plotting.COLORS["Kepler"])))
-    for e in e_values:
-        g = orbit.heartbeat_model(grid * period, period, fit["tp"], e, fit["i"], fit["omega"], 1.0, 0.0)
-        fig.add_trace(go.Scatter(x=grid, y=_scaled(g), mode="lines", name=f"model, e = {e}", visible=False,
+    for v in values:
+        p = {**fit, name: v}
+        g = orbit.heartbeat_model(grid * period, period, p["tp"], p["e"], p["i"], p["omega"], 1.0, 0.0)
+        fig.add_trace(go.Scatter(x=grid, y=_scaled(g), mode="lines", name=f"model, {label} = {v}", visible=False,
                                  line=dict(width=2, color=plotting.COLORS["flare"])))
-    active = e_values.index(round(float(fit["e"]), 3))
+    active = values.index(round(float(fit[name]), 3))           # start at our fitted value
     fig.data[1 + active].visible = True
-    steps = [dict(method="update", label=f"{e}",
-                  args=[{"visible": [True] + [j == k for j in range(len(e_values))]}])
-             for k, e in enumerate(e_values)]
-    fig.update_layout(sliders=[dict(active=active, steps=steps, currentvalue=dict(prefix="eccentricity e = "))],
-                      title="How the orbit's elongation sets the width: move the slider",
+    steps = [dict(method="update", label=f"{v:g}" + (" (fit)" if k == active else ""),
+                  args=[{"visible": [True] + [j == k for j in range(len(values))]}])
+             for k, v in enumerate(values)]
+    fig.update_layout(sliders=[dict(active=active, steps=steps, currentvalue=dict(prefix=f"{label} = "),
+                                    pad=dict(t=70))],                  # below the x-axis title, not on it
                       xaxis_title=plotting.PHASE_LABEL, yaxis_title=SHAPE_LABEL)
-    return fig
+    return _titles(fig, title, "Move the slider. Blue: our profile; green: the model, the other parameters "
+                               "at their fitted values. Both scaled to peak = 1.", height=620)
 
 
-def orientation_grid(e, period, inclinations=(5.5, 30, 60, 90), omegas=(0, 45, 90, 135)):
+def orientation_grid(e, period, centers, med, inclinations=(5.5, 30, 60, 90), omegas=(0, 45, 90, 135)):
     """Grid of model shapes for several i and ω at our e (like Fig. 5 of Thompson et al. 2012).
-    The KOI-54 row (i = 5.5°) is highlighted: there all four look the same."""
+    The KOI-54 row (i = 5.5°) is highlighted and our measured profile is drawn in its first panel."""
     titles = [f"i = {i}°, ω = {w}°" + ("  ← KOI-54" if i == inclinations[0] and w == omegas[0] else "")
               for i in inclinations for w in omegas]
     fig = make_subplots(rows=len(inclinations), cols=len(omegas), shared_xaxes=True, shared_yaxes=True,
@@ -157,10 +228,12 @@ def orientation_grid(e, period, inclinations=(5.5, 30, 60, 90), omegas=(0, 45, 9
             color = plotting.COLORS["flare"] if r == 1 else plotting.COLORS["model"]
             fig.add_trace(go.Scatter(x=grid, y=_scaled(g), mode="lines", showlegend=False,
                                      line=dict(width=2, color=color)), row=r, col=col)
-    fig.update_layout(title=f"Shape for different tilts i and orientations ω (e = {e:.2f}); "
-                            "nearly face-on (top row) the shape does not depend on ω",
-                      height=800)
-    return fig
+    c, data = _data_scaled(centers, med)
+    fig.add_trace(go.Scatter(x=c, y=data, mode="markers", name="KOI-54, Kepler", showlegend=False,
+                             marker=dict(size=3, color=plotting.COLORS["Kepler"])), row=1, col=1)
+    return _titles(fig, f"Flare shape for different tilts i and turns ω of the orbit (e = {e:.2f})",
+                   "Top row: nearly face-on, like KOI-54: the shape does not depend on ω. "
+                   "Tilted orbits add dips. Blue points: our profile.", height=850)
 
 
 def orbit_sketch(e, a, r_star_mean, radii):
@@ -176,10 +249,14 @@ def orbit_sketch(e, a, r_star_mean, radii):
     star(0.0, radii[0], plotting.COLORS["Kepler"])
     star(rp, radii[1], plotting.COLORS["TESS"])
     star(-ra, radii[1], plotting.COLORS["TESS"])
-    fig.add_annotation(x=rp, y=0, text=f"periastron: {rp:.1f} R☉ ≈ {rp / r_star_mean:.1f} stellar radii",
-                       ax=40, ay=-60)
-    fig.add_annotation(x=-ra, y=0, text=f"apastron: {ra:.0f} R☉", ax=0, ay=-50)
-    fig.update_layout(title=f"The orbit to scale (e = {e:.2f}, a = {a:.0f} R☉); circles are the stars' real sizes",
-                      xaxis_title="x (R☉, solar radii)", yaxis_title="y (R☉, solar radii)", showlegend=False)
-    fig.update_yaxes(scaleanchor="x", scaleratio=1)
-    return fig
+    fig.add_shape(type="line", x0=0, x1=rp, y0=0, y1=0, line=dict(width=1, dash="dot", color="#888888"))
+    fig.add_annotation(x=0, y=0, text="star 1", showarrow=False, yshift=-22)
+    fig.add_annotation(x=rp, y=0, text=f"<b>periastron</b><br>{rp:.1f} R☉ ≈ {rp / r_star_mean:.1f} stellar radii",
+                       ax=20, ay=80, xanchor="left", align="left", bgcolor="white")
+    fig.add_annotation(x=-ra, y=0, text=f"<b>apastron</b><br>{ra:.0f} R☉", ax=60, ay=-60, bgcolor="white")
+    pad = 12
+    fig.update_xaxes(title_text="x (R☉, solar radii)", range=[-ra - pad, rp + 6 * pad], constrain="domain")
+    fig.update_yaxes(title_text="y (R☉, solar radii)", scaleanchor="x", scaleratio=1)
+    fig.update_layout(showlegend=False)
+    return _titles(fig, f"The orbit to scale: e = {e:.2f}, a = {a:.0f} R☉",
+                   "Star 2 around star 1; circles are the stars' real sizes.", height=620)

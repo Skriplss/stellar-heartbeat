@@ -90,11 +90,14 @@ def test_flare_on_the_border_of_two_segments_is_dropped():
     assert info["flares_kept"] == 0 and info["flares_dropped"] == 1
 
 
-def test_clean_sap_report_adds_up():
+def test_clean_sap_report_adds_up_for_each_mission():
     df, truth = synthetic(seed=0)
+    df = pd.concat([df, df.assign(mission="TESS", time_bjd=df.time_bjd + 3650)], ignore_index=True)
     clean, report = filters.clean_sap(df, truth["period"], truth["t0"])
-    assert report.removed.sum() == len(df) - len(clean)
-    assert report.left.iloc[-1] == len(clean)
+    for m in ("Kepler", "TESS"):
+        n_in, n_out = (df.mission == m).sum(), (clean.mission == m).sum()
+        assert report[f"{m}: removed"].sum() == n_in - n_out
+        assert report[f"{m}: left"].iloc[0] == n_in and report[f"{m}: left"].iloc[-1] == n_out
 
 
 # --- shape numbers -----------------------------------------------------------
@@ -172,3 +175,22 @@ def test_analyze_on_synthetic_returns_all_required_keys():
     res = validate(analyze(df, {"period": P, "t0": truth["t0"]}), REQUIRED_KEYS["profile"])
     assert all(np.isfinite(v) for v, _unit in res.numbers.values())
     assert len(res.checks) == 3 and res.figures and res.explain
+
+
+def test_parameter_slider_shows_our_profile_and_one_model_at_a_time():
+    from modules.profile import figures
+    (centers, med, err), truth = synthetic_profile(seed=0, puls_amp=0.0)
+    fit = fit_heartbeat(centers, med, err, truth["period"])
+    for name, values in (("e", [0.6, 0.8]), ("i", [0, 45, 90]), ("omega", [0, 90])):
+        fig = figures.param_slider(centers, med, fit, truth["period"], name, values)
+        assert len(fig.data) == 1 + len(values) + 1                # our profile + one curve per value (+ fitted)
+        assert sum(bool(tr.visible) for tr in fig.data[1:]) == 1    # only the selected model is drawn
+        assert len(fig.layout.sliders[0].steps) == len(fig.data) - 1
+
+
+def test_figures_do_not_need_webgl():
+    # Scattergl draws nothing in a browser without WebGL ("WebGL is not supported"): use plain Scatter.
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    kinds = {tr.type for fig in res.figures if not isinstance(fig, pd.DataFrame) for tr in fig.data}
+    assert "scattergl" not in kinds
