@@ -39,7 +39,16 @@ def is_ready(res):
 
 
 def fmt(value, unit):
-    return "—" if isinstance(value, float) and math.isnan(value) else f"{value:.6g} {unit}".strip()
+    """Number for display: fractions as %, days and BJD without exponents."""
+    if isinstance(value, float) and math.isnan(value):
+        return "—"
+    if unit == "fraction":
+        return f"{value * 100:.3g}%"
+    if unit == "d":
+        return f"{value:.5f} d"
+    if unit == "BJD":
+        return f"BJD {value:.4f}"
+    return f"{value:.6g} {unit}".strip()
 
 
 def show_result(name, title):
@@ -67,7 +76,7 @@ def show_result(name, title):
 
 def checks_table(checks):
     return pd.DataFrame([{"status": "✅ agrees" if c.ok else "❌ disagrees", "check": c.name,
-                          "ours": f"{c.ours:.6g} {c.unit}", "catalog": f"{c.catalog:.6g} {c.unit}",
+                          "ours": fmt(c.ours, c.unit), "catalog": fmt(c.catalog, c.unit),
                           "difference": f"{c.rel_diff:.2%}", "tolerance": f"{c.tolerance:.2%}",
                           "source": c.source} for c in checks])
 
