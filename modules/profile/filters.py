@@ -1,0 +1,156 @@
+"""Our own cleaning of the raw SAP light curve (core.data.load_raw_sap). Presented at the defence step by step.
+
+SAP = simple aperture photometry: the plain sum of the pixels around the star, with every instrument effect
+still in it. Each filter below is one function; it says what it removes and why, and returns how many
+points it removed, so clean_sap() can print the full report:
+
+  F1 drop_empty          points with no measurement (NaN)
+  F2 drop_bad_quality    points NASA flagged as taken while the instrument misbehaved
+  F3 normalise_segments  each quarter / sector divided by its own quiet level (removes nothing)
+  F4 drop_outliers       single points far from their neighbours (cosmic rays, glitches)
+  F5+F6 flare_windows    per flare: divide by a straight line through the levels 4-6 d before and after
+                         the peak (instrument drift); flares without data on both sides are dropped
+"""
+import numpy as np
+import pandas as pd
+from lightkurve.utils import KeplerQualityFlags, TessQualityFlags
+from scipy.ndimage import median_filter
+
+from core import stats
+
+# NASA's "bad" bits, the default mask of lightkurve: safe mode, coarse and Earth pointing, desaturation
+# (reaction-wheel unloading), manual exclude, detector anomaly... Bits like "cosmic ray in aperture" are
+# information only: NASA already corrected those points, they are kept.
+BAD_BITS = {"Kepler": KeplerQualityFlags.DEFAULT_BITMASK, "TESS": TessQualityFlags.DEFAULT_BITMASK}
+
+FLARE = 0.1           # |phase| < 0.1 (+-4.2 d): the flare window kept for the profile
+SIDE = 0.15           # 0.1 < |phase| < 0.15 (4.2-6.3 d from the peak): where the drift line is fitted
+CENTRE = 0.02         # |phase| < 0.02 (+-20 h): the flare core must be covered too
+MIN_COVERAGE = 0.5    # a flare is complete if each side and the core have >= 50% of the expected points
+OUTLIER_SIGMAS = 5.0
+
+
+def _segments(df):
+    """Continuous pieces of data: one Kepler quarter or one TESS sector."""
+    return df.groupby(["mission", "segment"], sort=False)
+
+
+def drop_empty(df):
+    """F1. Points where time, flux or its error is missing (NaN): the instrument recorded nothing."""
+    keep = np.isfinite(df.time_bjd) & np.isfinite(df.flux) & np.isfinite(df.flux_err)
+    return df[keep], int((~keep).sum())
+
+
+def drop_bad_quality(df):
+    """F2. Points with a "bad" NASA quality bit (see BAD_BITS)."""
+    bad = np.array([(q & BAD_BITS[m]) != 0 for q, m in zip(df.quality.values, df.mission.values)], bool)
+    return df[~bad], int(bad.sum())
+
+
+def normalise_segments(df, period, t0):
+    """F3. Every quarter (sector) lands on a different CCD with its own sensitivity: divide its flux by the
+    median outside the flares (|phase| >= 0.1), so the quiet level is 1 everywhere. Removes no points."""
+    parts = []
+    for _, seg in _segments(df):
+        quiet = np.abs(stats.fold(seg.time_bjd.values, period, t0)) >= FLARE
+        level = np.median(seg.flux.values[quiet]) if quiet.any() else np.median(seg.flux.values)
+        parts.append(seg.assign(flux=seg.flux / level, flux_err=seg.flux_err / level))
+    return pd.concat(parts, ignore_index=True).sort_values("time_bjd", ignore_index=True)
+
+
+def drop_outliers(df, period, t0, k=OUTLIER_SIGMAS):
+    """F4. A point is an outlier if it lies more than k sigma from the running median of 5 points.
+
+    sigma, the point-to-point noise, comes from d_i = f_i - (f_(i-1) + f_(i+1)) / 2, the difference of a
+    point from the mean of its two neighbours: for pure noise std(d) = sigma * sqrt(1.5), and a smooth curve
+    (the brightening, the 11-h oscillations) adds almost nothing to d. NOT the MAD of the residuals from the
+    running median: on a smooth curve those are exactly 0 for most points, MAD = 0 and every point with
+    any residual is thrown away (core.data did this: 20% of the Kepler points).
+    Points inside the flares (|phase| < 0.1) are never removed: the flare must not be clipped.
+    """
+    parts, removed = [], 0
+    for _, seg in _segments(df):
+        seg = seg.sort_values("time_bjd")
+        f = seg.flux.values
+        resid = f - median_filter(f, size=5, mode="nearest")
+        d = f[1:-1] - 0.5 * (f[:-2] + f[2:])
+        sigma = stats.mad_sigma(d) / np.sqrt(1.5)
+        in_flare = np.abs(stats.fold(seg.time_bjd.values, period, t0)) < FLARE
+        bad = (np.abs(resid) > k * sigma) & ~in_flare
+        removed += int(bad.sum())
+        parts.append(seg[~bad])
+    return pd.concat(parts, ignore_index=True).sort_values("time_bjd", ignore_index=True), removed
+
+
+def flare_windows(df, period, t0):
+    """F5 + F6. For every flare separately:
+
+    F6: keep it only if
+        - both sides (0.1 < |phase| < 0.15, i.e. 4.2-6.3 d before and after the peak) and the core
+          (|phase| < 0.02) are each >= 50% covered: points x their own cadence >= half the interval.
+          Otherwise a data gap hides part of the flare or the drift line cannot be drawn honestly;
+        - the whole flare with both sides lies in ONE quarter/sector: F3 normalised each on its own, so
+          the level can jump at the border and one straight line through both sides would be wrong.
+    F5: fit a straight line flux = a + b*t through both sides and divide the flare window (|phase| < 0.1)
+        by it. That removes the slow instrument drift (up to 0.3% per quarter in SAP), which is nearly a
+        straight line over 12 days. Why not core.data.detrend(): its polynomial spans whole quarters and
+        bends under the flare mask; why not lc.flatten(): its 2-d window eats the 20-h flare.
+    Only the flare windows are returned: the profile needs nothing else.
+    Returns (table, info) with info = counts of points outside the windows / in dropped flares, and flares.
+    """
+    info = {"outside": 0, "incomplete": 0, "flares_kept": 0, "flares_dropped": 0}
+    parts = []
+    for mission, part in df.groupby("mission", sort=False):
+        t, f, fe = part.time_bjd.values, part.flux.values, part.flux_err.values
+        step = part.cadence_min.values / 1440                   # each point's own cadence, d
+        segment = part.segment.values
+        phase = stats.fold(t, period, t0)
+        orbit_no = np.floor((t - t0) / period + 0.5)
+        window = np.abs(phase) < FLARE
+        info["outside"] += int((~window).sum())
+        for n in np.unique(orbit_no[window]):
+            this = orbit_no == n
+            left = this & (phase < -FLARE) & (phase > -SIDE)
+            right = this & (phase > FLARE) & (phase < SIDE)
+            core = this & (np.abs(phase) < CENTRE)
+            inside = this & window
+            covered = min(step[left].sum(), step[right].sum()) >= MIN_COVERAGE * (SIDE - FLARE) * period \
+                and step[core].sum() >= MIN_COVERAGE * 2 * CENTRE * period
+            one_segment = len(np.unique(segment[left | right | inside])) == 1
+            if not (covered and one_segment):
+                info["incomplete"] += int(inside.sum())
+                info["flares_dropped"] += 1
+                continue
+            side = left | right
+            x0 = t0 + n * period
+            line = np.polyval(np.polyfit(t[side] - x0, f[side], 1), t[inside] - x0)
+            parts.append(part[inside].assign(flux=f[inside] / line, flux_err=fe[inside] / line))
+            info["flares_kept"] += 1
+    if not parts:                                               # no complete flare at all
+        return df.iloc[:0], info
+    out = pd.concat(parts, ignore_index=True).sort_values("time_bjd", ignore_index=True)
+    return out, info
+
+
+def clean_sap(raw, period, t0):
+    """All filters in order. Returns (clean flare windows, report table: step, removed, left, why)."""
+    rows = []
+
+    def note(step, removed, left, why):
+        rows.append({"step": step, "removed": removed, "left": left, "why": why})
+
+    note("F0 raw SAP rows", 0, len(raw), "every row of the Kepler and TESS files with a timestamp")
+    df, n = drop_empty(raw)
+    note("F1 empty points", n, len(df), "no flux measured (NaN)")
+    df, n = drop_bad_quality(df)
+    note("F2 NASA quality flags", n, len(df), "instrument not in normal mode: desaturation, coarse pointing…")
+    df = normalise_segments(df, period, t0)
+    note("F3 normalise each quarter/sector", 0, len(df), "different CCD each quarter → divide by its quiet level")
+    df, n = drop_outliers(df, period, t0)
+    note("F4 outliers > 5σ", n, len(df), "single-point glitches; never inside a flare")
+    df, info = flare_windows(df, period, t0)
+    note("F5 keep flare windows only", info["outside"], len(df) + info["incomplete"],
+         "the profile needs |phase| < 0.1 (±4.2 d); drift line through 4.2–6.3 d on both sides")
+    note(f"F6 incomplete flares ({info['flares_dropped']} dropped, {info['flares_kept']} kept)",
+         info["incomplete"], len(df), "a data gap on one side or in the core: no honest drift line")
+    return df, pd.DataFrame(rows)
