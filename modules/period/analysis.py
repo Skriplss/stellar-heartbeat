@@ -129,6 +129,24 @@ def measure_period(ev):
 
 # --- figures ---------------------------------------------------------------
 
+def without_webgl(fig, max_points=8000):
+    """Swap Scattergl for plain Scatter: in a browser without WebGL a Scattergl plot is empty.
+
+    Plain Scatter is slow with 100 000 points, so only every k-th point is drawn, plus every point beyond
+    3 sigma: brightenings stay complete. This is for the screen only, the numbers use all the data.
+    """
+    out = go.Figure(layout=fig.layout)
+    for trace in fig.data:
+        if trace.type == "scattergl":
+            x, y = np.asarray(trace.x), np.asarray(trace.y)
+            k = int(np.ceil(len(x) / max_points))
+            keep = (np.arange(len(x)) % k == 0) | (np.abs(stats.zscore(y)) > 3)
+            style = {key: v for key, v in trace.to_plotly_json().items() if key not in ("type", "x", "y")}
+            trace = go.Scatter(x=x[keep], y=y[keep], **style)
+        out.add_trace(trace)
+    return out
+
+
 def fig_lightcurve(lc, ev):
     fig = plotting.lightcurve(lc, title="Light curve with the brightenings we found")
     for used, name, symbol, color in ((True, "brightening", "triangle-down", plotting.COLORS["flare"]),
@@ -251,4 +269,5 @@ def analyze(lc=None, ephemeris=None) -> Result:
     ]
     figures = [fig_lightcurve(lc, ev), fig_comb(freq, power, p_comb), fig_periodogram(freq, power, p_comb),
                fig_oc(used, res), fig_overlay(lc, used, res)]
+    figures = [without_webgl(fig) for fig in figures]
     return Result("period", figures, numbers, checks, explain(res, len(used), amp, scatter, amp_s, p_comb))

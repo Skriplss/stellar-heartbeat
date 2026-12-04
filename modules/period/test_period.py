@@ -41,6 +41,13 @@ def test_brightening_with_a_gap_at_the_maximum_is_dropped():
     assert used_cycles(df[~gap]) == before - {5}
 
 
+def test_figures_do_not_need_webgl():
+    """A Scattergl plot is empty in a browser without WebGL."""
+    df, truth = make_koi54_like()
+    res = analyze(df, {"period": truth["period"], "t0": truth["t0"]})
+    assert all(trace.type != "scattergl" for fig in res.figures for trace in fig.data)
+
+
 def test_amplitude_put_in():
     """Within 5%: the parabola cuts the sharp top a little (about 4%)."""
     df, truth = make_koi54_like()
