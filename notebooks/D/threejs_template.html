@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KOI-54 to scale</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #e6eaf3; overflow: hidden;
+               font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  .ui { transition: opacity .8s ease; }
+  body.cine .ui { opacity: 0; pointer-events: none; }
+  #hud { position: absolute; top: 18px; left: 22px; pointer-events: none; text-shadow: 0 1px 3px #000; }
+  #hud h1 { margin: 0 0 6px; font-size: 19px; font-weight: 600; letter-spacing: .2px; }
+  #hud .row { color: #9aa3b5; font-variant-numeric: tabular-nums; }
+  #hud .row b { color: #e6eaf3; font-weight: 600; }
+  #panel { position: absolute; top: 18px; right: 22px; display: flex; flex-direction: column; gap: 10px;
+           align-items: flex-end; font-size: 13px; color: #9aa3b5; }
+  .seg { display: flex; border: 1px solid #263049; border-radius: 8px; overflow: hidden; }
+  .seg button, #exit { background: rgba(13, 19, 34, .85); color: #c9d0de; border: 0; padding: 7px 12px; cursor: pointer; font: inherit; }
+  .seg button.on { background: #22304f; color: #fff; }
+  #cineBtn { background: #2b3f6b; color: #fff; }
+  input[type=range] { accent-color: #7aa7ff; width: 160px; vertical-align: middle; }
+  #lcbox { position: absolute; left: 22px; right: 22px; bottom: 18px; height: 150px; transition: all .9s ease;
+           background: rgba(4, 7, 14, .72); border: 1px solid #1c2538; border-radius: 10px; backdrop-filter: blur(4px); }
+  body.cine #lcbox { backdrop-filter: none; left: 30%; right: 30%; bottom: calc(10.5vh + 14px); height: 70px; background: transparent; border-color: transparent; }
+  #lc { width: 100%; height: 100%; display: block; }
+  #exag { position: absolute; bottom: 180px; left: 22px; font-size: 12px; color: #f0b35a; text-shadow: 0 1px 3px #000; transition: all .9s; }
+  body.cine #exag { bottom: calc(10.5vh + 10px); left: auto; right: 3vw; color: #7c849a; font-size: 11px; }
+  .bar { position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height 1.2s ease; z-index: 5; }
+  #barTop { top: 0; } #barBot { bottom: 0; }
+  body.cine .bar { height: 10.5vh; }
+  #caption { position: absolute; left: 0; right: 0; top: 13vh; text-align: center; z-index: 6; pointer-events: none;
+             font-family: "Segoe UI Light", "Segoe UI", sans-serif; font-weight: 300; text-shadow: 0 2px 12px #000; }
+  #caption .small { font-size: 12px; letter-spacing: .42em; text-transform: uppercase; color: #9fb3dd; margin-bottom: 10px; }
+  #caption .big { font-size: 30px; letter-spacing: .02em; color: #f2f5fb; }
+  #exit { position: absolute; top: calc(10.5vh + 12px); right: 3vw; z-index: 7; display: none; border-radius: 6px; opacity: .6; }
+  body.cine #exit { display: block; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div class="bar" id="barTop"></div><div class="bar" id="barBot"></div>
+<div id="caption"><div class="small" id="capSmall"></div><div class="big" id="capBig"></div></div>
+<button id="exit">Exit cinematic</button>
+<div id="hud" class="ui">
+  <h1>KOI-54 · true scale</h1>
+  <div class="row">Days from periastron <b id="tday">0</b></div>
+  <div class="row">Separation <b id="sep">0</b> R☉ = <b id="seprs">0</b> stellar radii</div>
+  <div class="row">Brightness <b id="bright">0</b> % above quiet</div>
+</div>
+<div id="panel" class="ui">
+  <div class="seg" id="views">
+    <button data-view="oblique" class="on">3D</button><button data-view="top">Top</button>
+    <button data-view="earth">From Earth</button><button data-view="edge">Edge-on</button>
+    <button data-view="close">Close-up</button>
+  </div>
+  <div class="seg"><button id="cineBtn">▶ Cinematic</button><button id="play">Pause</button></div>
+  <label>Speed <input id="speed" type="range" min="0.2" max="4" step="0.1" value="1"></label>
+  <label>Tides &amp; heating ×<span id="sv">1</span> <input id="stretch" type="range" min="1" max="300" step="1" value="1"></label>
+  <label><input id="solar" type="checkbox" checked> Solar System orbits for scale</label>
+</div>
+<div id="exag"></div>
+<div id="lcbox"><canvas id="lc"></canvas></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+const S = __SCENE__;
+const P = S.period_d, F = S.frames, N = F.t.length;
+const hash = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+const $ = id => document.getElementById(id);
+const smooth = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// ===== renderer and post-processing =============================================================
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.85;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.05, 1e5);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.8, 0.5, 0.92);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+// Film look: chromatic aberration at the edges, vignette, grain, cool shadows. Pure decoration.
+const film = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.45 }, uGrain: { value: 0.035 }, uCA: { value: 0.004 } },
+  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uTime, uVignette, uGrain, uCA; varying vec2 vUv;
+    float rand(vec2 c) { return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec2 d = vUv - 0.5; float r2 = dot(d, d);
+      vec2 off = d * uCA * r2 * 4.0;
+      vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+      c *= 1.0 - uVignette * smoothstep(0.05, 0.55, r2 * 2.0);
+      c += (rand(vUv * vec2(1931.0, 1087.0) + fract(uTime)) - 0.5) * uGrain;
+      c += vec3(0.003, 0.006, 0.013) * (1.0 - c);
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+});
+composer.addPass(film);
+
+// ===== noise shared by the shaders ==============================================================
+const NOISE = `
+  float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float noise(vec3 x) {
+    vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }
+  float fbm(vec3 p) { float a = 0.5, s = 0.0; for (int k = 0; k < 6; k++) { s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }`;
+
+// ===== sky (decoration) =========================================================================
+function teffColor(T) {
+  const x = T / 100; let r, g, b;
+  if (x <= 66) { r = 255; g = 99.47 * Math.log(x) - 161.12; b = x <= 19 ? 0 : 138.52 * Math.log(x - 10) - 305.04; }
+  else { r = 329.7 * (x - 60) ** -0.1332; g = 288.12 * (x - 60) ** -0.0755; b = 255; }
+  return new THREE.Color(Math.min(r, 255) / 255, Math.max(Math.min(g, 255), 0) / 255, Math.max(Math.min(b, 255), 0) / 255);
+}
+function skyLayer(n, size, opacity, dirFn, bright = 1) {
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  for (let k = 0; k < n; k++) {
+    const v = dirFn().multiplyScalar(9000); pos.set([v.x, v.y, v.z], k * 3);
+    const c = teffColor(3200 + Math.random() ** 2 * 12000).multiplyScalar(bright * (0.3 + 0.7 * Math.random() ** 2));
+    col.set([c.r, c.g, c.b], k * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return new THREE.Points(g, new THREE.PointsMaterial({ size, vertexColors: true, sizeAttenuation: false, transparent: true, opacity, depthWrite: false }));
+}
+const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+const anyDir = () => new THREE.Vector3().randomDirection();
+const tilt = new THREE.Euler(1.1, 0.3, 0.6);
+const bandDir = (w) => () => { const lon = 2 * Math.PI * Math.random(), lat = w * gauss();
+  return new THREE.Vector3(Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)).applyEuler(tilt); };
+const sky = [skyLayer(6000, 1.0, 0.8, anyDir), skyLayer(300, 2.2, 1.0, anyDir, 1.6),
+          skyLayer(40000, 1.0, 0.22, bandDir(0.11)), skyLayer(12000, 1.0, 0.35, bandDir(0.04))];
+sky.forEach(l => { l.renderOrder = -1; scene.add(l); });
+{ // Milky Way haze: a big inside-out sphere with a soft noisy band.
+  const mat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, transparent: false,
+    uniforms: { uTilt: { value: new THREE.Matrix4().makeRotationFromEuler(tilt).invert() } },
+    vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: NOISE + `
+      uniform mat4 uTilt; varying vec3 vDir;
+      void main() {
+        vec3 d = (uTilt * vec4(vDir, 0.0)).xyz;
+        float band = exp(-pow(d.z / 0.16, 2.0));
+        float dust = fbm(d * 5.0) ; float lanes = smoothstep(0.35, 0.75, fbm(d * 11.0 + 3.0));
+        vec3 c = mix(vec3(0.05, 0.06, 0.10), vec3(0.11, 0.10, 0.12), dust) * band * (0.55 + 0.6 * dust) * (1.0 - 0.6 * lanes * band);
+        gl_FragColor = vec4(c, 1.0);
+      }` });
+  const haze = new THREE.Mesh(new THREE.SphereGeometry(9500, 64, 32), mat); haze.renderOrder = -2; scene.add(haze);
+}
+
+// ===== stars ====================================================================================
+const starFS = NOISE + `
+  uniform vec3 uColor; uniform float uTime, uHeat, uLimb, uGain, uGran;
+  varying vec3 vN, vObj, vView;
+  void main() {
+    float mu = clamp(dot(normalize(vN), normalize(vView)), 0.0, 1.0);
+    float limb = 1.0 - uLimb * (1.0 - mu);                                 // I(mu)/I(1) = 1 - u (1 - mu)
+    vec3 q = vObj * 4.0; q += 0.6 * vec3(fbm(q + uTime * 0.03), fbm(q + 7.1), fbm(q - 3.3 - uTime * 0.02));
+    float cells = fbm(q * 2.2 + uTime * 0.05);
+    float surf = 1.0 + uGran * (cells - 0.5);
+    vec3 limbTint = mix(vec3(1.0, 0.9, 0.82), vec3(1.0), smoothstep(0.0, 0.6, mu));  // the limb is cooler, so redder
+    float heat = uHeat * pow(max(vObj.x, 0.0), 2.0);                       // local +x points at the companion
+    vec3 c = uColor * uGain * limb * surf * limbTint + vec3(1.0, 0.93, 0.85) * heat * limb;
+    gl_FragColor = vec4(c, 1.0);
+  }`;
+const starVS = `
+  varying vec3 vN, vObj, vView;
+  void main() {
+    vObj = normalize(position);
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vN = normalize(normalMatrix * normal); vView = normalize(-mv.xyz);
+    gl_Position = projectionMatrix * mv;
+  }`;
+// Corona and an anamorphic lens streak on a camera-facing quad (circular in the shader: no square edges).
+const coronaFS = NOISE + `
+  uniform vec3 uColor; uniform float uTime, uStrength, uStreak; uniform vec2 uHalf; varying vec2 vUv;
+  void main() {
+    vec2 p = (vUv - 0.5) * 2.0 * uHalf;                // in stellar radii
+    float r = length(p), ang = atan(p.y, p.x);
+    float rays = 0.55 + 0.9 * fbm(vec3(cos(ang) * 2.5, sin(ang) * 2.5, r * 0.35 - uTime * 0.12));
+    float corona = 0.55 * exp(-max(r - 1.0, 0.0) * 3.2) * rays * smoothstep(0.45, 0.8, r);
+    float halo = 0.05 * exp(-max(r - 1.0, 0.0) * 1.1);
+    float streak = uStreak * exp(-abs(p.y) * 6.0) * exp(-abs(p.x) * 0.2);
+    vec3 c = uColor * (corona + halo) + vec3(0.62, 0.74, 1.0) * streak;
+    gl_FragColor = vec4(c * uStrength, 1.0);
+  }`;
+
+function makeStar(b, gran) {
+  const group = new THREE.Group();
+  const mat = new THREE.ShaderMaterial({ vertexShader: starVS, fragmentShader: starFS,
+    uniforms: { uColor: { value: new THREE.Color(b.color) }, uTime: { value: 0 }, uHeat: { value: 0 },
+                uLimb: { value: 0.72 }, uGain: { value: 0.9 }, uGran: { value: gran } } });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(b.R, 128, 64), mat);
+  const half = new THREE.Vector2(34, 9);
+  const cmat = new THREE.ShaderMaterial({ fragmentShader: coronaFS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    uniforms: { uColor: { value: new THREE.Color(b.color) }, uTime: { value: 0 }, uStrength: { value: 0.9 },
+                uStreak: { value: 0.35 }, uHalf: { value: half } } });
+  const corona = new THREE.Mesh(new THREE.PlaneGeometry(2 * half.x * b.R, 2 * half.y * b.R), cmat);
+  corona.renderOrder = 10;
+  group.add(body, corona); scene.add(group);
+  return { group, body, corona, mat, cmat, b };
+}
+
+function textSprite(text, color = '#9aa3b5', h = 6) {
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  x.font = '500 44px Segoe UI, sans-serif';
+  c.width = Math.ceil(x.measureText(text).width) + 16; c.height = 60;
+  x.font = '500 44px Segoe UI, sans-serif'; x.fillStyle = color; x.fillText(text, 8, 46);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false, transparent: true, toneMapped: false }));
+  s.scale.set(h * c.width / c.height, h, 1);
+  return s;
+}
+function ellipse(a, e, n = 512) {
+  const pts = [];
+  for (let k = 0; k <= n; k++) { const E = 2 * Math.PI * k / n;
+    pts.push(new THREE.Vector3(a * (Math.cos(E) - e), a * Math.sqrt(1 - e * e) * Math.sin(E), 0)); }
+  return pts;
+}
+
+// ===== KOI-54 and the Solar System for scale ====================================================
+const stars = S.bodies.map(b => makeStar(b, 0.3));
+const orbitMats = [];
+S.bodies.forEach(b => {
+  const pts = F.xy[S.bodies.indexOf(b)].map(([x, y]) => new THREE.Vector3(x, y, 0)); pts.push(pts[0].clone());
+  const m = new THREE.LineBasicMaterial({ color: 0x6f7fa6, transparent: true, opacity: 0.35, toneMapped: false });
+  orbitMats.push(m); scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), m));
+});
+const solar = new THREE.Group(), solarMats = [];
+S.refs.forEach(ref => {
+  const m = new THREE.LineDashedMaterial({ color: 0xf0b35a, dashSize: 3, gapSize: 3, transparent: true, opacity: 0.45, toneMapped: false });
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(ellipse(ref.a, ref.e)), m);
+  line.computeLineDistances(); solar.add(line); solarMats.push(m);
+  const lab = textSprite(ref.name, '#f0b35a'); lab.position.set(0, ref.a * Math.sqrt(1 - ref.e ** 2) + 6, 0); solar.add(lab); solarMats.push(lab.material);
+});
+scene.add(solar);
+const sunPos = new THREE.Vector3(S.refs[1].a * 0.72, -S.refs[1].a * 0.72, 0);
+const sun = makeStar(S.sun, 0.3); sun.group.position.copy(sunPos); solar.add(sun.group);
+const sunLab = textSprite('Sun, 1 R☉ (same scale)', '#f0b35a', 5); sunLab.position.copy(sunPos).add(new THREE.Vector3(0, -8, 0)); solar.add(sunLab); solarMats.push(sunLab.material);
+const keyLab = textSprite('KOI-54: two A-type stars, a = ' + (S.a / 215.03).toFixed(3) + ' AU', '#c9d6ff', 6);
+keyLab.position.set(0, -S.a * 1.05, 0); scene.add(keyLab);
+
+// ===== interactive views ========================================================================
+const incl = S.incl_deg * Math.PI / 180;
+const VIEWS = {
+  oblique: new THREE.Vector3(-170, -330, 210), top: new THREE.Vector3(0, 0, 520),
+  earth: new THREE.Vector3(0, -Math.sin(incl), Math.cos(incl)).multiplyScalar(520),
+  edge: new THREE.Vector3(0, -520, 0.01), close: new THREE.Vector3(-9, -27, 11),
+};
+function setView(v) {
+  camera.position.copy(VIEWS[v]); controls.target.set(0, 0, 0); camera.up.set(0, 0, 1); controls.update();
+  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+}
+document.querySelectorAll('#views button').forEach(b => b.onclick = () => setView(b.dataset.view));
+
+let playing = hash.pause !== '1', speed = 1, fx = Number(hash.stretch || 1), cine = false, fxUser = fx;
+$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play'; };
+$('speed').oninput = e => speed = Number(e.target.value);
+$('stretch').value = fx;
+$('stretch').oninput = e => fx = fxUser = Number(e.target.value);
+$('solar').onchange = e => solar.visible = e.target.checked;
+if (hash.solar === '0') { $('solar').checked = false; solar.visible = false; }
+if (!playing) $('play').textContent = 'Play';
+function setCine(on) {
+  cine = on; document.body.classList.toggle('cine', on); controls.enabled = !on;
+  fx = on ? 60 : fxUser; if (on) { solar.visible = true; } else { setView('oblique'); $('caption').style.opacity = 0; }
+}
+$('cineBtn').onclick = () => setCine(true);
+$('exit').onclick = () => setCine(false);
+
+// ===== light curve (real Kepler data, folded) ===================================================
+const lcCanvas = $('lc'), lcx = lcCanvas.getContext('2d');
+const LC = S.lc, fmin = Math.min(...LC.flux), fmax = Math.max(...LC.flux);
+function lerpFlux(t) {
+  const k = LC.t.findIndex(v => v >= t); if (k <= 0) return LC.flux[0];
+  const w = (t - LC.t[k - 1]) / (LC.t[k] - LC.t[k - 1]); return LC.flux[k - 1] * (1 - w) + LC.flux[k] * w;
+}
+function drawLC(t) {
+  const d = devicePixelRatio, W = lcCanvas.width = lcCanvas.clientWidth * d, H = lcCanvas.height = lcCanvas.clientHeight * d;
+  const L = cine ? 4 * d : 70 * d, R = cine ? 4 * d : 16 * d, T = (cine ? 6 : 14) * d, B = (cine ? 6 : 34) * d;
+  const X = v => L + (v + P / 2) / P * (W - L - R), Y = v => T + (fmax - v) / (fmax - fmin) * (H - T - B);
+  if (!cine) {
+    lcx.fillStyle = '#9aa3b5'; lcx.font = `${12 * d}px Segoe UI`; lcx.strokeStyle = '#1c2538'; lcx.lineWidth = d;
+    for (const v of [0, 0.25, 0.5, 0.75]) { lcx.beginPath(); lcx.moveTo(L, Y(v)); lcx.lineTo(W - R, Y(v)); lcx.stroke(); lcx.fillText(v.toFixed(2) + ' %', 8 * d, Y(v) + 4 * d); }
+    for (const v of [-20, -10, 0, 10, 20]) lcx.fillText(String(v), X(v) - 6 * d, H - 10 * d);
+    lcx.textAlign = 'right'; lcx.fillText('days from periastron  ·  real Kepler data, folded on P = ' + P + ' d', W - R, T + 4 * d); lcx.textAlign = 'left';
+  }
+  // In cinematic mode the trace is drawn only up to "now", like an ECG monitor.
+  lcx.shadowColor = '#7aa7ff'; lcx.shadowBlur = cine ? 10 * d : 0;
+  lcx.strokeStyle = cine ? 'rgba(160,195,255,.9)' : '#7aa7ff'; lcx.lineWidth = (cine ? 1.4 : 1.6) * d; lcx.beginPath();
+  let first = true;
+  LC.t.forEach((v, k) => { if (cine && v > t) return; first ? lcx.moveTo(X(v), Y(LC.flux[k])) : lcx.lineTo(X(v), Y(LC.flux[k])); first = false; });
+  lcx.stroke(); lcx.shadowBlur = 0;
+  if (!cine) { lcx.strokeStyle = '#f0b35a'; lcx.lineWidth = 1.5 * d; lcx.beginPath(); lcx.moveTo(X(t), T); lcx.lineTo(X(t), H - B); lcx.stroke(); }
+  lcx.fillStyle = cine ? '#e6efff' : '#f0b35a'; lcx.beginPath(); lcx.arc(X(t), Y(lerpFlux(t)), (cine ? 3 : 4.5) * d, 0, 2 * Math.PI); lcx.fill();
+}
+
+// ===== cinematic: camera director and captions, keyed to the orbital phase ======================
+const N_KEPLER = Math.round(1470 / P);
+const CAPTIONS = [  // [phase from, phase to, small line, big line]
+  [-0.50, -0.33, 'KOI-54 · Cygnus', 'Two stars, each more than twice the size of the Sun'],
+  [-0.31, -0.13, 'to scale', 'Their whole orbit would fit inside the orbit of Mercury'],
+  [-0.11, -0.022, `every ${P.toFixed(1)} days`, 'they fall towards each other'],
+  [-0.018, 0.022, 'periastron', `${(Math.min(...F.sep) / S.bodies[0].R).toFixed(1)} stellar radii apart — tides stretch them, the system brightens by 0.7 %`],
+  [0.03, 0.16, 'NASA Kepler · 2009–2013', `Kepler recorded about ${N_KEPLER} of these heartbeats`],
+  [0.18, 0.36, 'the aftermath', 'Each pass leaves the stars ringing — exactly 90 and 91 times per orbit'],
+  [0.38, 0.49, 'data', 'Kepler light curve · Welsh et al. 2011'],
+];
+function caption(ph) {
+  for (const [a, b, s, l] of CAPTIONS) if (ph >= a && ph <= b) {
+    const w = Math.min(ph - a, b - ph), fade = smooth(0, 0.02, w);
+    $('capSmall').textContent = s; $('capBig').textContent = l; $('caption').style.opacity = fade; return;
+  }
+  $('caption').style.opacity = 0;
+}
+function director(t) {
+  const ph = t / P, a = Math.abs(ph);
+  const close = 1 - smooth(0.012, 0.2, a);                 // 0 = wide shot, 1 = at periastron
+  const dist = lerp(360, 30, close ** 1.3);
+  const elev = lerp(0.5, 0.1, close);
+  const az = -2.1 + ph * 1.4 + Math.sign(ph) * close ** 2 * 1.1;   // slow drift, swing round the pair at periastron
+  camera.position.set(dist * Math.cos(elev) * Math.cos(az), dist * Math.cos(elev) * Math.sin(az), dist * Math.sin(elev));
+  camera.up.set(0, 0, 1); camera.lookAt(0, 0, 0);
+  const fade = 1 - close;
+  solarMats.forEach(m => m.opacity = 0.45 * fade); solar.visible = fade > 0.03; orbitMats.forEach(m => m.opacity = 0.12 + 0.25 * fade); keyLab.material.opacity = fade;
+  caption(ph);
+}
+
+// ===== animation loop ===========================================================================
+let tday = Number(hash.t || -P / 2 + 3), clockT = 0;
+const clock = new THREE.Clock(), dir = new THREE.Vector3(), XA = new THREE.Vector3(1, 0, 0);
+function positionAt(j, t) {
+  const f = ((t + P / 2) / P * N % N + N) % N, k = Math.floor(f), w = f - k, k2 = (k + 1) % N;
+  const a = F.xy[j][k], b = F.xy[j][k2];
+  return new THREE.Vector3(a[0] * (1 - w) + b[0] * w, a[1] * (1 - w) + b[1] * w, 0);
+}
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.1); clockT += dt;
+  let p = S.bodies.map((_, j) => positionAt(j, tday));
+  let sep = p[0].distanceTo(p[1]);
+  if (playing) {
+    // Cinematic mode slows time near periastron (separation small) so the close pass plays in slow motion.
+    const rate = cine ? (P / 15) * Math.min(1, Math.max(0.035, (sep / S.a) ** 1.6)) : speed * P / 14;
+    tday = ((tday + dt * rate + P / 2) % P + P) % P - P / 2;
+    p = S.bodies.map((_, j) => positionAt(j, tday)); sep = p[0].distanceTo(p[1]);
+  }
+  stars.forEach((s, j) => {
+    const other = S.bodies[1 - j];
+    s.group.position.copy(p[j]);
+    dir.subVectors(p[1 - j], p[j]).normalize();
+    s.body.quaternion.setFromUnitVectors(XA, dir);
+    // Tidal bulge ~ (M_other / M)(R / r)^3, irradiation of the facing side ~ (R_other / r)^2, both times fx.
+    const eps = (other.mass / s.b.mass) * (s.b.R / sep) ** 3 * fx;
+    s.body.scale.set(1 + eps, 1 - eps / 2, 1 - eps / 2);
+    s.mat.uniforms.uHeat.value = Math.min(1.6, (other.R / sep) ** 2 * fx * 1.4);
+  });
+  if (cine) director(tday); else controls.update();
+  const camDist = camera.position.length();
+  bloom.strength = lerp(0.2, 1.0, smooth(25, 260, camDist));
+  for (const s of [...stars, sun]) {
+    s.mat.uniforms.uTime.value = clockT; s.cmat.uniforms.uTime.value = clockT;
+    s.corona.quaternion.copy(camera.quaternion);
+    s.cmat.uniforms.uStreak.value = lerp(0.05, 0.4, smooth(25, 260, camDist));
+  }
+  film.uniforms.uTime.value = clockT;
+  $('tday').textContent = tday.toFixed(2); $('sep').textContent = sep.toFixed(1);
+  $('seprs').textContent = (sep / S.bodies[0].R).toFixed(1); $('bright').textContent = lerpFlux(tday).toFixed(3);
+  $('sv').textContent = fx;
+  $('exag').textContent = fx > 1 ? `Tidal stretch and heating exaggerated ×${fx} · surface texture artistic · sizes and distances true to scale`
+                                 : 'Sizes and distances are true to scale · surface texture artistic';
+  drawLC(tday);
+  composer.render();
+  requestAnimationFrame(frame);
+}
+setView(hash.view || 'oblique');
+if (hash.cine === '1') setCine(true);
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+});
+frame();
+</script>
+</body>
+</html>
