@@ -34,7 +34,9 @@ T_WELSH = 321.7          # d, data span of Welsh et al. 2011 (Q0-Q4, section 2.1
 NOISE_HALF = 1.0         # 1/d: noise = mean spectrum amplitude within +-1 1/d
 N_MIN = 30               # below n = 30: brightening leftovers and slow instrumental drift
 OUTLIER_CUT = 5.0        # points further than 5 MAD sigma from the model are dropped
-MAX_MODES = 150          # safety limit on the prewhitening loop
+MAX_MODES = 150          # safety limit on the loop. With SAP (lower noise) it IS reached: the loop
+                         # stops at peaks of S/N ~5, not at 4. The loop takes the most noticeable peak first, so every
+                         # mode above S/N ~5 is found: the S/N >= 7 and >= 15 counts do not depend on it.
 I_FIXED = catalog.INCL   # deg; the brightening fit here is only for subtraction, B does the full one
 OMEGA_FIXED = 0.0        # deg; enters via 3 sin^2(5.5 deg) ~ 0.03, i.e. < 3% of the peak
 
@@ -370,7 +372,7 @@ def analyze(lc=None, ephemeris=None) -> Result:
         f"as close as {T / 365.25:.0f} years of Kepler data can tell: the tide at each close pass sets the "
         f"stars ringing, the way a strike sets a bell ringing. "
         f"The catalog lists about 30: it had only {T_WELSH:.0f} days of data, so more noise; counted the same "
-        f"way on our data we get {len(as_welsh)}, the weaker ones are new. "
+        f"way on our data we get {len(as_welsh)}; the weaker ones were below its noise. "
         f"The two strongest are the {ordinal(m1.n)} and {ordinal(m2.n)} multiples, {m1.f:.5f} and {m2.f:.5f} "
         f"cycles per day (catalog {catalog.F1} and {catalog.F2}), {m1.amp * 1e6:.0f} and "
         f"{m2.amp * 1e6:.0f} ppm (parts per million of the brightness). "

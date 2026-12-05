@@ -22,7 +22,9 @@ from notebooks.C.step2_periodogram import FMIN, FMAX, amplitude_spectrum
 
 SN_STOP = 4.0          # stop criterion (Breger et al. 1993)
 NOISE_HALF = 1.0       # 1/d: noise is the mean amplitude within +-1 1/d of the peak
-MAX_MODES = 150        # safety limit on the loop
+MAX_MODES = 150        # safety limit on the loop. With SAP (lower noise) it IS reached: the loop
+                       # stops at peaks of S/N ~5, not at 4. The loop takes the most noticeable peak first, so every
+                       # mode above S/N ~5 is found: the S/N >= 7 and >= 15 counts do not depend on it.
 OUTLIER_CUT = 5        # points further than 5 MAD sigma from the model are dropped (between passes)
 T_MID = t.mean()       # we count time from the middle of the data (see fit_sinusoid)
 
