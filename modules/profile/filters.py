@@ -10,6 +10,8 @@ points it removed, so clean_sap() can print the full report:
   F4 drop_outliers       single points far from their neighbours (cosmic rays, glitches)
   F5+F6 flare_windows    per flare: divide by a straight line through the levels 4-6 d before and after
                          the peak (instrument drift); flares without data on both sides are dropped
+  whole_orbit            only for the whole-orbit figure: F1-F4, then each orbit (within one quarter) divided
+                         by a parabola through its quiet part, flares masked (like Welsh et al. 2011)
 """
 import numpy as np
 import pandas as pd
@@ -28,6 +30,7 @@ SIDE = 0.15           # 0.1 < |phase| < 0.15 (4.2-6.3 d from the peak): where th
 CENTRE = 0.02         # |phase| < 0.02 (+-20 h): the flare core must be covered too
 MIN_COVERAGE = 0.5    # a flare is complete if each side and the core have >= 50% of the expected points
 OUTLIER_SIGMAS = 5.0
+QUIET_MIN_POINTS = 50  # a piece of orbit needs >= 50 quiet points (~1 day) for its parabola
 
 
 def _segments(df):
@@ -172,3 +175,35 @@ def clean_sap(raw, period, t0):
          "medzera v dátach na jednej strane alebo v jadre: priamku driftu nemožno poctivo viesť. "
          "Ponechané zjasnenia: " + ", ".join(flares))
     return df, pd.DataFrame(rows)
+
+
+def flatten_orbits(df, period, t0):
+    """For the whole-orbit figure only (the fit uses flare_windows). Each piece of data = one orbit within one
+    quarter: fit a parabola flux = a + b*t + c*t^2 through its quiet points (|phase| >= 0.1, the flare masked)
+    and divide the whole piece by it. That flattens the instrument drift between the flares (up to 0.3% per
+    quarter in SAP) and keeps the flare and the tidal oscillations, which the masked parabola cannot follow.
+    Same idea as Welsh et al. 2011. Pieces with fewer than QUIET_MIN_POINTS quiet points are dropped."""
+    orbit_no = np.floor((df.time_bjd.values - t0) / period + 0.5)
+    parts = []
+    for _, piece in df.groupby([orbit_no, df.segment.values], sort=False):
+        t = piece.time_bjd.values
+        x = t - t.mean()                                        # centred: a well-conditioned fit
+        quiet = np.abs(stats.fold(t, period, t0)) >= FLARE
+        if quiet.sum() < QUIET_MIN_POINTS:
+            continue
+        level = np.polyval(np.polyfit(x[quiet], piece.flux.values[quiet], 2), x)
+        parts.append(piece.assign(flux=piece.flux.values / level, flux_err=piece.flux_err.values / level))
+    if not parts:
+        return df.iloc[:0]
+    return pd.concat(parts, ignore_index=True).sort_values("time_bjd", ignore_index=True)
+
+
+def whole_orbit(raw, period, t0):
+    """The whole orbit for display: the same F1-F4 as clean_sap, then flatten_orbits instead of F5-F6."""
+    if raw.empty:                                        # e.g. no TESS data: nothing to show
+        return raw
+    df, _n = drop_empty(raw)
+    df, _n = drop_bad_quality(df)
+    df = normalise_segments(df, period, t0)
+    df, _n = drop_outliers(df, period, t0)
+    return flatten_orbits(df, period, t0)
