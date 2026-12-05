@@ -79,11 +79,29 @@ def show_result(name, title):
                    height=35 * (len(res.checks) + 1) + 3)  # all rows visible, no inner scroll
 
 
+# the light curve alone only bounds the inclination: the fit is equally good for any i from 0 to 30 deg
+# and clearly worse from 40 deg (notebooks/D/inclination_ripple.py), so i is shown as that range
+I_RANGE = (0, 30)
+
+
+def is_free_i(check):
+    return check.name.startswith("sklon i")
+
+
 def checks_table(checks):
-    return pd.DataFrame([{"status": "✅ agrees" if c.ok else "❌ disagrees", "check": c.name,
-                          "ours": fmt(c.ours, c.unit), "catalog": fmt(c.catalog, c.unit),
-                          "difference": f"{c.rel_diff:.2%}", "tolerance": f"{c.tolerance:.2%}",
-                          "source": c.source} for c in checks])
+    rows = []
+    for c in checks:
+        if is_free_i(c):
+            inside = I_RANGE[0] <= c.catalog <= I_RANGE[1]
+            rows.append({"status": "✅ in range" if inside else "❌ out of range", "check": "inclination i, light curve only",
+                         "ours": f"{I_RANGE[0]}–{I_RANGE[1]} deg", "catalog": fmt(c.catalog, c.unit),
+                         "difference": "", "tolerance": "", "source": c.source})
+            continue
+        rows.append({"status": "✅ agrees" if c.ok else "❌ disagrees", "check": c.name,
+                     "ours": fmt(c.ours, c.unit), "catalog": fmt(c.catalog, c.unit),
+                     "difference": f"{c.rel_diff:.2%}", "tolerance": f"{c.tolerance:.2%}",
+                     "source": c.source})
+    return pd.DataFrame(rows)
 
 
 # --- "Other stars" tab (module explore, owner D): the methods of A, B, C on any Kepler star -------------
@@ -247,7 +265,7 @@ with tabs[4]:
          "how we got it": "maximum minus quiet level; envelope of the 90/91 oscillations"},
         {"question": "What does the change look like, and why?",
          "answer": (f"width {fmt(*num('profile', 'fwhm'))}, asymmetry {fmt(*num('profile', 'asymmetry'))}, "
-                   f"e = {fmt(*num('profile', 'e'))}, i = {fmt(*num('profile', 'i'))}"),
+                   f"e = {fmt(*num('profile', 'e'))}, i = {I_RANGE[0]}–{I_RANGE[1]} deg (light curve only bounds it)"),
          "how we got it": "mean phase profile + tidal model of Kumar et al. 1995"},
     ]
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")

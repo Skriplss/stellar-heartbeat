@@ -158,6 +158,9 @@ function checkRow(c) {
   const ours = display(c.ours, c.unit), cat = display(c.catalog, c.unit);
   let sig = Math.min(8, Math.max(4, Math.ceil(-Math.log10(c.rel_diff || 1e-8)) + 1));
   if (/^period$/i.test(c.name)) sig = 8;                                   // the period always as 41,804873   // enough digits to see the difference
+  const note = CHECK_NOTES.find(([re]) => re.test(c.name));
+  const range = note?.[3]?.range;   // a quantity the light curve only bounds: shown as our range, the catalog checked against it
+  if (range) return rangeRow(c, note, range, note[3].unit);
   const li = h('li', 'check ' + (c.ok ? 'is-ok' : 'is-bad'));
   const st = h('span', 'check__st'); st.append(h('i', null, c.ok ? '✓' : '✗'), document.createTextNode(c.ok ? ' zhoda' : ' nezhoda'));
   li.append(st, h('span', 'check__name', tr(c.name)));
@@ -169,9 +172,22 @@ function checkRow(c) {
   li.append(cmp);
   li.append(h('span', 'check__tol', `odchýlka ${trim(sigfig(c.rel_diff * 100, 2))} %, povolené ±${trim(sigfig(c.tolerance * 100, 2))} %`));
   if (c.source) li.append(h('span', 'check__src', tr(c.source)));
-  const note = CHECK_NOTES.find(([re]) => re.test(c.name));
   if (note) li.append(h('span', 'check__note', note[1]));
   if (note?.[2]) { li.classList.add('check--help'); li.append(helpButton(tr(c.name), note[2])); }
+  return li;
+}
+
+function rangeRow(c, note, [lo, hi], u) {
+  const inside = c.catalog >= lo && c.catalog <= hi;
+  const li = h('li', 'check check--help ' + (inside ? 'is-ok' : 'is-bad'));
+  const st = h('span', 'check__st'); st.append(h('i', null, inside ? '✓' : '✗'), document.createTextNode(inside ? ' v rozsahu' : ' mimo rozsahu'));
+  const name = tr(c.name).replace(/\s*\(voľné i\)/, '');
+  const cmp = h('span', 'check__cmp');
+  cmp.append(h('b', null, `${lo}${u} – ${hi}${u}`), document.createTextNode(' náš rozsah  ·  '),
+    h('b', null, `${trim(sigfig(c.catalog, 10))}${u}`), document.createTextNode(' katalóg'));
+  li.append(st, h('span', 'check__name', name), cmp);
+  if (c.source) li.append(h('span', 'check__src', tr(c.source)));
+  li.append(h('span', 'check__note', note[1]), helpButton(name, note[2]));
   return li;
 }
 

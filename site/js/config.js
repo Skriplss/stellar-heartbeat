@@ -325,7 +325,7 @@ export const ACTS = [
       { id: 'tides-1', help: H.spectrum, keywords: ['oscillations after removing', 'amplitude spectrum'], text: {
         see: 'Amplitúdové spektrum po odčítaní modelu zjasnenia, frekvencia v násobkoch orbitálnej frekvencie.',
         means: 'Dominantné módy ležia presne na 90. a 91. harmonickej ({f1_harmonic} a {f2_harmonic}). Vlastné pulzácie hviezdy nemajú dôvod padnúť na celočíselné násobky orbitálnej frekvencie: ide o slapmi budené oscilácie. Z {n_modes} módov so S/N\u00a0≥\u00a07 je {n_harmonic} presných harmonických.' } },
-      { id: 'tides-3', help: H.beats, keywords: ['beats'], text: {
+      { id: 'tides-4', help: H.beats, keywords: ['beats of the 90th'], text: {
         see: 'Súčet 90. a 91. harmonickej v čase a jeho obálka.',
         means: 'Frekvencie sa líšia presne o jednu orbitálnu frekvenciu, preto sa zázneje opakujú s periódou {beat_period}, takmer rovnou orbitálnej perióde, s rozkmitom {beat_amplitude}.' } },
     ],
@@ -364,5 +364,6 @@ export const APP_URL = 'http://localhost:8501';
 // a sentence under a check row whose verdict needs context (regex on the module's check name); a third item is
 // the `help` of a "?" on that row (same shape as a figure's help)
 export const CHECK_NOTES = [
-  [/^sklon i/i, 'Nezhoda je očakávaná. V našom modeli vstupuje sklon len cez člen 3·sin²i·sin²(ν − ω); pri i = 5,5° je sin²i ≈ 0,01 a člen mení zjasnenie najviac o 3 %, teda o ≈ 0,02 % toku. Slapové vlnenie s amplitúdou ≈ 0,1 % je väčšie a fit s voľným sklonom ho „dolaďuje“ sklonom: dostane i = 26° a e = 0,77 pri prakticky rovnakej kvalite (χ²/ν 910 oproti 926). Náš model s voľnou amplitúdou preto sklon neurčí: pri sklone pevne nastavenom na 0° až 30° je fit rovnako dobrý (χ²/ν 905 – 941), až od 40° sa zreteľne zhorší (χ²/ν 1520). Po odčítaní slapových pulzácií dáva krivka hornú hranicu i ≲ 20°, katalógových 5,5° je v tomto rozsahu. Katalógových 5,50° ± 0,10° (Welsh et al. 2011) pochádza z úplného fyzikálneho modelu sústavy (Rocheho tvar hviezd, vzájomné ožarovanie) fitovaného naraz na svetelnú krivku a radiálne rýchlosti: výšku zjasnenia v ňom určujú hmotnosti, polomery a dráha a sklon prezrádza aj malá asymetria a posun vrcholu.', HELP_I],
+  [/^sklon i/i, 'Zo svetelnej krivky sa sklon presne určiť nedá: fit je rovnako dobrý pre každý sklon od 0° do 30° (χ²/ν 905 – 941), až od 40° sa zreteľne zhorší (χ²/ν 1520). Katalógových 5,5° leží v tomto rozsahu. Presnú hodnotu 5,50° ± 0,10° dáva až úplný model Welsh et al. 2011, fitovaný naraz na svetelnú krivku a radiálne rýchlosti.', HELP_I,
+    { range: [0, 30], unit: '°' }],
 ];

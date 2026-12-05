@@ -38,6 +38,7 @@ const EXACT = {
   'Flux minus brightening and other modes (ppm)': 'Tok bez zjasnenia a ostatných módov (ppm)',
   '90th + 91st harmonic': '90. + 91. harmonická',
   'envelope (beats)': 'obálka (zázneje)',
+  'loudest: the two waves in step': 'najhlasnejšie: obe vlny v rovnakej fáze',
   'periastron (brightening)': 'periastrum (zjasnenie)',
   'modes with S/N ≥ 7, n ≥ 30': 'módov s S/N ≥ 7, n ≥ 30',
   'of them exact harmonics': 'z nich presné harmonické',
