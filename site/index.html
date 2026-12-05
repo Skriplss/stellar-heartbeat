@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/story.css">
 <link rel="stylesheet" href="css/results.css">
+<link rel="stylesheet" href="css/outro.css">
 <link rel="stylesheet" href="css/sound.css">
 <script type="importmap">
 { "imports": { "three": "./vendor/three/build/three.module.js",
@@ -32,16 +33,7 @@
   <div class="stage" id="stage" aria-hidden="true">
     <div class="stage__view" id="view"></div>
     <div class="hud-labels" id="labels"></div>
-    <div class="hud-readout" id="readout">
-      <div><span class="k">t</span><span class="v" data-r="t">—</span><span class="u">d od periastra</span></div>
-      <div><span class="k">vzd.</span><span class="v" data-r="sep">—</span><span class="u">R☉</span></div>
-      <div><span class="k">jas</span><span class="v" data-r="flux">—</span><span class="u">% nad pokojom</span></div>
-    </div>
     <p class="hud-note" id="exag"></p>
-    <figure class="ecg" id="ecg">
-      <svg id="ecg-svg" role="img" aria-label="Poskladaná svetelná krivka z Keplera"></svg>
-      <figcaption class="ecg__cap">Svetelná krivka z Keplera poskladaná na <span data-scene="period">41,8</span> d<span class="wide-only"> · skutočné dáta</span></figcaption>
-    </figure>
   </div>
 
   <div class="steps">
@@ -55,47 +47,59 @@
     <div class="step" data-beat="a" id="beat-a"><article class="card">
       <p class="card__n">01 / Dvojica</p>
       <h2>Dve hviezdy, takmer dvojčatá</h2>
-      <p>KOI-54 nie je jedna hviezda, ale dve. Obe sú horúce hviezdy spektrálneho typu <b>A</b>: povrch majú teplý asi <span class="num">8500 K</span> a <span class="num">8800 K</span>, o polovicu viac ako Slnko, preto svietia modrobielo.</p>
-      <p>Každá má hmotnosť asi <span class="num">2,3 M☉</span> (hmotností Slnka) a je o niečo viac ako dvakrát väčšia ako Slnko.</p>
+      <p>KOI-54 je nezákrytová excentrická dvojhviezda typu <i>heartbeat star</i>: dráhu vidíme takmer kolmo (<span class="num">i ≈ 5,5°</span>), takže k zákrytom geometricky nedochádza. Zložky pulzujú: slapmi budené oscilácie ležia presne na harmonických orbitálnej frekvencie.</p>
+      <p>Obe zložky sú spektrálneho typu <b>A</b> s efektívnymi teplotami <span class="num">8500 K</span> a <span class="num">8800 K</span>, hmotnosťami <span class="num">2,3–2,4 M☉</span> a polomermi <span class="num">2,2–2,3 R☉</span> (M☉ a R☉ sú hmotnosť a polomer Slnka).</p>
     </article></div>
 
     <div class="step" data-beat="b"><article class="card card--right">
       <p class="card__n">02 / Dráha</p>
       <h2>Dráha natiahnutá do dĺžky</h2>
-      <p>Ich dráha je veľmi pretiahnutá: excentricita <span class="num">e = 0,83</span> (0 je kružnica, pri 1 by sa dráha už neuzavrela). Jeden obeh trvá <span class="num" data-scene="period">41,8</span> dňa. V najväčšej vzdialenosti sú od seba <span class="num" data-scene="sepMax">156</span> R☉.</p>
-      <p>Pozeráme sa na ňu takmer kolmo, sklon je iba <span class="num">i ≈ 5,5°</span>, ako na ciferník hodín na stene. Hviezdy sa preto nikdy navzájom nezakryjú: <b>žiadne zákryty</b>.</p>
+      <p>Dráha je silne excentrická, <span class="num">e = 0,83</span>, s orbitálnou periódou <span class="num" data-scene="period">41,8</span> dňa. V apastre je vzdialenosť zložiek <span class="num" data-scene="sepMax">156</span> R☉.</p>
     </article></div>
 
     <div class="step" data-beat="c"><article class="card">
       <p class="card__n">03 / Periastrum</p>
       <h2>Tesný prelet</h2>
-      <p>V periastre, bode najväčšieho priblíženia, sa vzdialenosť zmenší na <span class="num" data-scene="sepMin">14,5</span> R☉, iba asi <span class="num" data-scene="sepMinRstar">6,4</span> polomeru hviezdy (podľa katalógovej dráhy). Podobne ako Mesiac dvíha príliv na Zemi, každá hviezda vytiahne tú druhú do tvaru vajíčka.</p>
-      <p>Každá hviezda zároveň ohrieva stranu partnerky, ktorá je k nej otočená. Podľa druhého Keplerovho zákona preletia týmto úsekom asi za deň.</p>
+      <p>V periastre sa vzdialenosť zložiek zmenší na <span class="num" data-scene="sepMin">14,5</span> R☉, iba <span class="num" data-scene="sepMinRstar">6,4</span> polomeru hviezdy (podľa katalógovej dráhy). Slapové sily vtedy zložky výrazne deformujú.</p>
+      <p>Zároveň sa zosilní vzájomné ožiarenie privrátených pologúľ. Podľa druhého Keplerovho zákona prejdú zložky týmto úsekom dráhy približne za deň.</p>
     </article></div>
 
     <div class="step" data-beat="d"><article class="card">
       <p class="card__n">04 / Tlkot</p>
       <h2>Pulz vo svetle</h2>
-      <p>Natiahnuté a ohriate hviezdy nám ukazujú viac žiariaceho povrchu, a tak sa dvojica asi na deň zjasní zhruba o <span class="num">0,7 %</span> a potom sa upokojí.</p>
-      <p>Keď štyri roky dát z Keplera poskladáme podľa orbitálnej periódy, vyzerajú ako elektrokardiogram: krivka na monitore je skutočná nameraná svetelná krivka.</p>
+      <p>Slapová deformácia a ožiarenie zvýšia celkový tok sústavy o <span class="num">0,7 %</span> počas približne jedného dňa; mimo periastra je jasnosť takmer konštantná.</p>
+      <p>Štyri roky fotometrie z Keplera poskladané podľa orbitálnej periódy dávajú krivku tvarom pripomínajúcu elektrokardiogram, odtiaľ názov <i>heartbeat star</i>.</p>
     </article></div>
 
     <div class="step" data-beat="e"><article class="card">
       <p class="card__n">05 / Dozvuk</p>
       <h2>Potom hviezdy zvonia</h2>
-      <p>Každý prelet do hviezd udrie ako do zvona. Kmitajú ďalej presne s <span class="num">90</span>-násobkom a <span class="num">91</span>-násobkom orbitálnej frekvencie: celé čísla, pretože kmity budia slapy.</p>
-      <p>Dva blízke tóny vytvárajú zázneje, ako dve mierne rozladené ladičky, a dávajú vlnenie s rozkmitom asi <span class="num">0,1 %</span>, viditeľné po celej dráhe.</p>
+      <p>Periodické slapové pôsobenie v periastre budí v zložkách oscilácie. Dominantné módy majú frekvencie rovné presne <span class="num">90</span>-násobku a <span class="num">91</span>-násobku orbitálnej frekvencie: celočíselné násobky sú podpisom slapového budenia.</p>
+      <p>Zázneje týchto dvoch módov tvoria moduláciu s amplitúdou ≈ <span class="num">0,1 %</span>, viditeľnú počas celej dráhy.</p>
     </article></div>
   </div>
 </section>
 
 <section class="results" id="results" aria-labelledby="results-title">
   <header class="results__head">
-    <p class="kicker">Čo sme namerali</p>
-    <h2 id="results-title">Tri otázky, <em>odpovede z dát</em></h2>
-    <p class="lede">Náš vlastný postup na svetelných krivkách z Keplera (2009–2013) a TESS (2019–2024). Pri každej odpovedi je publikovaná hodnota, s ktorou by sa mala zhodovať.</p>
+    <div class="results__intro">
+      <p class="kicker">Čo sme namerali</p>
+      <h2 id="results-title">Tri otázky, <em>odpovede z dát</em></h2>
+      <p class="lede">Náš vlastný postup na svetelných krivkách z Keplera (2009–2013) a TESS (2019–2024). Pri každej odpovedi je publikovaná hodnota, s ktorou by sa mala zhodovať.</p>
+    </div>
+    <nav class="toc" aria-label="Otázky"><ol id="toc"></ol></nav>
   </header>
   <div id="acts"></div>
+</section>
+
+<section class="outro" id="prakticka-cast" aria-labelledby="outro-title">
+  <div class="outro__inner">
+    <p class="kicker">Praktická časť</p>
+    <h2 id="outro-title">Celá analýza, <em>krok za krokom</em></h2>
+    <p class="outro__lede">Analytická aplikácia ukazuje celý postup: každý krok spracovania, všetky grafy a interaktívne parametre. Počíta presne tie čísla, ktoré sú na tejto stránke.</p>
+    <a class="outro__go" href="http://localhost:8501" data-app-link>Prejsť na praktickú časť <span aria-hidden="true">→</span></a>
+    <p class="outro__run">Lokálne sa spúšťa z koreňa repozitára: <code>streamlit run app.py</code></p>
+  </div>
 </section>
 </main>
 
@@ -113,13 +117,13 @@
       <p>Veľkosti hviezd, vzdialenosti a časovanie vychádzajú z katalógovej dráhy a Keplerovej rovnice. Slapové natiahnutie a ohrev sú <b>zveličené ×60</b>, aby boli viditeľné; textúra povrchu a žiara sú umelecké.</p>
     </div>
     <div>
-      <p class="kicker">Celá analýza</p>
-      <p>Každé číslo na tejto stránke pochádza z analytickej aplikácie. Spustíte ju lokálne:</p>
-      <pre class="cmd"><code>streamlit run app.py</code></pre>
-    </div>
-    <div>
-      <p class="kicker">Tím</p>
-      <p>Hackathon 2026 · perióda a amplitúda (A), profil zjasnenia (B), slapové kmity (C), kostra a vizualizácia (Dmytro).</p>
+      <p class="kicker">Tím · Hackathon 2026</p>
+      <ul class="plain team">
+        <li><span class="team__role">A — perióda a amplitúda</span>Denys Bezpalenko</li>
+        <li><span class="team__role">B — profil zjasnenia</span>Denys Yavorskyi</li>
+        <li><span class="team__role">C — slapové kmity</span>Roman Hunaza</li>
+        <li><span class="team__role">D — kostra a vizualizácia</span>Dmytro Sabitov</li>
+      </ul>
       <p class="meta" id="generated"></p>
     </div>
   </div>

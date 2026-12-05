@@ -31,3 +31,7 @@
   .sound-player { padding: var(--sp-4); }
   .sound-player__text { font-size: 16px; }
 }
+/* inside a chart screen (act 04, the beats chart): compact, so chart and player fit one screen */
+.fig-block__text .sound-player { margin-top: var(--sp-3); padding: var(--sp-3) var(--sp-4); }
+.fig-block__text .sound-player__text { font-size: 14.5px; line-height: 1.45; margin: var(--sp-2) 0 var(--sp-3); }
+.fig-block__text .sound-player__note { font-size: 12.5px; }

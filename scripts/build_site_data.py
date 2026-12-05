@@ -13,6 +13,7 @@ What happens to a plotly figure:
 - full-height vertical and full-width horizontal lines (fig.add_vline / add_hline) become "marks".
 A pandas DataFrame becomes {"table": {"columns", "rows"}}.
 """
+import base64
 import datetime
 import json
 import math
@@ -128,20 +129,35 @@ def subplot_title(fig, xref, yref):
     return ""
 
 
+def as_floats(values):
+    """Trace array -> float numpy array. Plotly stores numpy arrays loaded from JSON as typed arrays,
+    {"dtype": "f4", "bdata": <base64>, "shape": ...} (modules that save float32 snapshots); decode those."""
+    if isinstance(values, dict) and "bdata" in values:
+        out = np.frombuffer(base64.b64decode(values["bdata"]), dtype=np.dtype(values["dtype"]))
+        if "shape" in values:
+            out = out.reshape([int(n) for n in str(values["shape"]).split(",")])
+        return out.astype(float)
+    return np.asarray(values, dtype=float)
+
+
 def convert_trace(trace, x_range):
-    x = np.asarray(trace.x, dtype=float)
-    y = np.asarray(trace.y, dtype=float)
+    x = as_floats(trace.x)
+    y = as_floats(trace.y)
     err = None
     if getattr(trace, "error_y", None) is not None and trace.error_y.array is not None:
-        err = np.asarray(trace.error_y.array, dtype=float)
+        err = as_floats(trace.error_y.array)
     mode = getattr(trace, "mode", None) or ""
     kind = "markers" if ("markers" in mode and "lines" not in mode) else "line"
+    if getattr(trace, "fill", None) == "toself":
+        kind = "band"                                 # a closed polygon: keep the point order, do not thin
 
     keep = np.isfinite(x) & np.isfinite(y)
     if x_range is not None:
         keep &= (x >= min(x_range)) & (x <= max(x_range))
     idx = np.flatnonzero(keep)
-    if kind == "line":
+    if kind == "band":
+        pass
+    elif kind == "line":
         idx = idx[np.argsort(x[idx], kind="stable")]          # lines must have sorted x
         idx = idx[thin_line(y[idx])]
     else:
@@ -273,6 +289,13 @@ def main():
         report.append(f"{name:9s} {m['status']:6s} {time.perf_counter() - t:6.1f} s  {len(m['figures'])} figure entries"
                       + (f"  error: {m['error']}" if m["error"] else ""))
         report += [f"          skipped {s}" for s in skipped]
+    if modules.get("period", {}).get("status") == "ok":
+        per = modules["period"]
+        p, p_err = per["numbers"]["period"]["value"], per["numbers"]["period_err"]["value"]
+        for f in per["figures"]:
+            if f["id"] == "period-4":           # O - C: no prediction band; the period with all its digits
+                f["traces"] = [t for t in f["traces"] if "prediction" not in (t["name"] or "")]
+                f["title"] = f["title"].replace(f"{p:.5f} ± {p_err:.5f}", f"{p:.6f} ± {p_err:.6f}")
 
     site = {
         "generated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),

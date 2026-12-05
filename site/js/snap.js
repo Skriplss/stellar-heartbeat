@@ -1,7 +1,8 @@
 // Stop-to-stop scrolling for mouse wheel and keyboard: one gesture glides to the next stop (hero, each story card,
-// results head, each act, end of page). CSS scroll snap is not used for this because Chrome snaps a single wheel
-// notch back to where it started; touch screens get CSS snap instead (css/base.css), which handles flicks well.
-// An act taller than the screen scrolls normally inside; the glide starts once its edge is reached.
+// results head, each screen of an act: intro, one per chart, checks; end of page). CSS scroll snap is not used for
+// this because Chrome snaps a single wheel notch back to where it started; touch screens get CSS snap instead
+// (css/base.css), which handles flicks well.
+// A stop taller than the screen scrolls normally inside; the glide starts once its edge is reached.
 // Off for prefers-reduced-motion and on touch-only devices.
 
 const ease = x => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
@@ -42,6 +43,8 @@ export function initSnap(stopEls) {
   // tail belongs to the gesture that started it: it is swallowed after a glide and stops at the edge of a long act.
   addEventListener('wheel', e => {
     if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+    const modal = document.querySelector('dialog[open]');   // a help dialog scrolls itself; the page stays put
+    if (modal) { if (!modal.contains(e.target)) e.preventDefault(); return; }
     const now = e.timeStamp;            // when the event was made, not when a busy main thread got to it
     if (now - lastWheel > 180) mode = null;
     lastWheel = now;
@@ -53,9 +56,15 @@ export function initSnap(stopEls) {
     mode = 'glide'; glide(dir);
   }, { passive: false });
 
+  document.addEventListener('close', () => { mode = null; lastWheel = 0; anim = null; }, true);   // 'close' does not bubble
+
   const KEYS = { PageDown: 1, ArrowDown: 1, ' ': 1, PageUp: -1, ArrowUp: -1 };
   addEventListener('keydown', e => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, select, button, [contenteditable], .chart')) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]')) return;
+    // typing fields keep every key; a focused button (chart switch, "?", player) keeps only Space, which presses it;
+    // a focused chart uses only ← →, which are not navigation keys here
+    if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (e.key === ' ' && e.target.closest?.('button')) return;
     if (e.key === 'Home' || e.key === 'End') return;   // native jumps are fine
     let dir = KEYS[e.key]; if (!dir) return;
     if (e.key === ' ' && e.shiftKey) dir = -1;

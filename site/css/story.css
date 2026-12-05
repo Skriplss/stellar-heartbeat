@@ -14,10 +14,11 @@
 /* ---------- hero ---------- */
 .hero {
   min-height: 100vh; min-height: 100svh;
-  flex-direction: column; align-items: flex-start; justify-content: flex-end;
-  padding-bottom: clamp(48px, 11vh, 120px);
+  flex-direction: column; align-items: flex-start; justify-content: flex-start;   /* text at the top, the stars below it */
+  padding-top: clamp(88px, 12vh, 140px); padding-bottom: clamp(48px, 11vh, 120px);
 }
 .hero__title {
+  width: fit-content;   /* box = the glyphs, so star labels next to the title are not hidden */
   font-size: clamp(64px, 12.5vw, 208px);
   font-weight: 200; letter-spacing: -0.045em; line-height: .86;
   margin: 0 0 var(--sp-5) -0.04em;
@@ -57,7 +58,7 @@
 .hud-labels { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .hud-label {
   position: absolute; left: 0; top: 0; will-change: transform;
-  font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2);
+  font: 500 13px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink);
   transition: opacity .3s ease-out;
 }
 .hud-label { --r: 0px; }
@@ -70,59 +71,31 @@
 .hud-label.is-ref .tag::before { color: var(--heat); }
 .hud-label.is-hidden { opacity: 0; }
 
-.hud-readout {
-  position: absolute; top: var(--sp-5); right: var(--gutter); z-index: 3;
-  font: 400 11px/1.9 var(--mono); letter-spacing: .06em; color: var(--ink-3);
-  font-variant-numeric: tabular-nums; text-align: right;
-}
-.hud-readout .k { text-transform: uppercase; letter-spacing: .14em; margin-right: var(--sp-3); }
-.hud-readout .v { color: var(--ink); display: inline-block; min-width: 7ch; }
-.hud-readout .u { margin-left: var(--sp-2); }
 .hud-note {
-  position: absolute; right: var(--gutter); top: 104px; z-index: 3; max-width: 40ch; margin: 0; text-align: right;
+  position: absolute; right: var(--gutter); top: var(--sp-5); z-index: 3; max-width: 40ch; margin: 0; text-align: right;
   font: 400 11px/1.6 var(--mono); letter-spacing: .04em; color: var(--heat);
   transition: opacity .3s ease-out;
 }
-
-/* ---------- the ECG monitor ---------- */
-.ecg {
-  position: absolute; right: var(--gutter); bottom: var(--sp-6); z-index: 1; margin: 0;
-  width: min(460px, 38vw); height: 150px;
-  transition: width .5s var(--ease-out), height .5s var(--ease-out), bottom .5s var(--ease-out), opacity .4s ease-out;
-}
-.ecg.is-big { width: min(760px, 52vw); height: 250px; }
-.ecg svg { display: block; width: 100%; height: calc(100% - 22px); overflow: visible; }
-.ecg__cap { font: 400 10.5px/22px var(--mono); letter-spacing: .08em; color: var(--ink-3); text-align: right; white-space: nowrap; }
-.ecg .grid line { stroke: var(--line); stroke-width: 1; }
-.ecg .axis text, .ecg .note { font: 400 10px var(--mono); fill: var(--ink-3); letter-spacing: .04em; }
-.ecg .note--heat { fill: var(--heat); }
-.ecg .ghost { fill: none; stroke: var(--ink-3); stroke-opacity: .28; stroke-width: 1; }
-.ecg .trace { fill: none; stroke: var(--heat); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(240, 160, 75, .55)); }
-.ecg .head { fill: #ffe2bf; }
-.ecg .head-glow { fill: var(--heat); opacity: .35; }
 
 /* ---------- 2D fallback badge ---------- */
 .fallback-note { position: absolute; left: var(--gutter); bottom: var(--sp-4); z-index: 3; font: 400 10.5px var(--mono); color: var(--ink-3); letter-spacing: .06em; }
 
 /* same query as NARROW in js/story.js: the camera reframes for exactly this layout.
-   Top: readout, then the monitor (heartbeat and ringing only), then the note. Bottom: the card. Middle: the stars. */
+   Top: the sound toggle, then the note. Bottom: the card. Middle: the stars. */
 @media (max-width: 760px), (max-aspect-ratio: 9/10) {
   .step { align-items: flex-end; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
-  .hero { padding-bottom: 12vh; padding-bottom: 12svh; }
+  .hero { justify-content: flex-end; padding-top: 0; padding-bottom: 12vh; padding-bottom: 12svh; }
   .card, .card--right { margin: 0; width: 100%; max-width: 620px; padding: var(--sp-4) var(--sp-5); font-size: 15.5px; line-height: 1.5; background: rgba(9, 11, 16, .92); }
   .card h2 { font-size: 30px; margin-bottom: var(--sp-3); }
   .card p { margin-bottom: var(--sp-3); }
   .card__n { margin-bottom: var(--sp-2); }
-  .hud-readout { top: var(--sp-3); right: var(--sp-4); font-size: 10px; line-height: 1.7; }
   .hud-note { right: var(--sp-4); top: 72px; max-width: 70vw; font-size: 10px; }
-  .stage.ecg-on .hud-note { top: 214px; }
-  .ecg, .ecg.is-big { left: var(--sp-4); right: var(--sp-4); width: auto; top: 72px; bottom: auto; height: 130px; }
-  .ecg:not(.is-big) { opacity: 0; }
-  .hud-label { font-size: 9.5px; }
-  .hud-label .l, .wide-only { display: none; }
+  .fallback-note { left: auto; right: var(--sp-4); bottom: auto; top: 54px; font-size: 10px; text-align: right; }   /* the card covers the bottom: sit just above the note */
+  .hud-label { font-size: 11px; }
+  .hud-label .l { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .scroll-cue i { animation: none; }
-  .ecg, .hud-label, .card { transition: none; }
+  .hud-label, .card { transition: none; }
 }

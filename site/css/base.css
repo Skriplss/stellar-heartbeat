@@ -113,15 +113,22 @@ code, pre { font-family: var(--mono); font-size: .82em; }
   .footer__grid { grid-template-columns: 1fr; }
 }
 
-/* ---------- snap stops: hero, each story card, results head, each act, footer ----------
+/* ---------- snap stops: hero, each story card, results head, each screen of an act (.act__block), footer ----------
    Mouse wheel and keys: js/snap.js glides stop to stop. Touch screens: CSS snap, which follows the flick direction.
-   A snap area taller than the screen (a long act) may rest anywhere inside it, so long acts still scroll freely.
-   Both are off for reduced motion. */
+   Touch snap is "proximity", and screens that can be taller than the phone are not stops: Chrome lets the reader move
+   freely inside a tall snap area but pulls a slow drag past its bottom edge back to it (measured: 10 slow 250 px drags
+   in a row stayed put), so such a screen would trap anyone who does not flick. An act's last screen can always grow;
+   in the stacked phone layout every act screen can. Both are off for reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
 }
 @media (prefers-reduced-motion: no-preference) and (hover: none) {
-  html { scroll-snap-type: y mandatory; }
-  .step, .results__head, .act { scroll-snap-align: start; scroll-snap-stop: always; }   /* a fast fling cannot skip a stop */
+  html { scroll-snap-type: y proximity; }
+  .step, .results__head, .act__block { scroll-snap-align: start; scroll-snap-stop: always; }   /* a fast fling cannot skip a stop */
+  .act__end { scroll-snap-align: none; }
   .footer { scroll-snap-align: end; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: none) and (max-width: 760px),
+       (prefers-reduced-motion: no-preference) and (hover: none) and (max-aspect-ratio: 9/10) {
+  .act__block { scroll-snap-align: none; }   /* same breakpoint as the stacked chart + text in css/results.css */
 }

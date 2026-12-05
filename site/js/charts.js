@@ -52,7 +52,7 @@ function extent(traces, axis, log) {
 }
 
 /** Render one figure into `host`. Re-renders itself on resize. */
-export function renderFigure(src, host) {
+export function renderFigure(src, host, { reserve = 0 } = {}) {   // reserve: px of the card taken by extra controls
   // Slovak labels on a copy; the data object stays as it came
   const fig = { ...src, title: tr(src.title), x_title: tr(src.x_title), y_title: tr(src.y_title),
     traces: (src.traces || []).map(t => ({ ...t, name: tr(t.name) })), marks: (src.marks || []).map(m => ({ ...m, label: tr(m.label) })) };
@@ -64,7 +64,12 @@ export function renderFigure(src, host) {
   const traces = (fig.traces || []).filter(t => (t.x || []).length);
   if (!traces.length) { wrap.append(h('p', 'chart__empty', 'V tomto grafe nie sú dáta.')); return wrap; }
   const names = [...new Set(traces.map(t => t.name || ''))];
-  const colorOf = name => SERIES[names.indexOf(name)] || 'var(--ink-3)';    // colour follows the series name
+  // colour follows the entity: Kepler is always blue, TESS always orange (orange means TESS on the whole page);
+  // every other series takes the next free colour that is not orange
+  const fixedColor = n => (/±|prediction|predpove/i.test(n) ? 'var(--ink-3)' : /tess/i.test(n) ? SERIES[1] : /kepler/i.test(n) ? SERIES[0] : null);   // uncertainty bands stay grey
+  const free = [SERIES[0], SERIES[2], 'var(--ink)', 'var(--ink-3)'].filter(c => !names.some(n => fixedColor(n) === c));
+  const others = names.filter(n => !fixedColor(n));
+  const colorOf = name => fixedColor(name) || free[others.indexOf(name)] || 'var(--ink-3)';
 
   if (names.filter(Boolean).length >= 2) {
     const legend = h('ul', 'chart__legend');
@@ -85,7 +90,7 @@ export function renderFigure(src, host) {
   function draw() {
     const W = box.clientWidth; if (W < 50) return;
     // charts are the hero of each act: tall on a desktop, about square-ish on a phone
-    const H = Math.round(W < 600 ? Math.max(260, W * 0.82) : Math.min(660, Math.max(360, innerHeight * 0.58)));
+    const H = Math.round(W < 600 ? Math.max(260, Math.min(W * 0.82, innerHeight * 0.62 - reserve)) : Math.min(660, Math.max(320, innerHeight * 0.58 - reserve)));
     const M = { l: 58, r: 18, t: 14, b: 46 };
     if (svg) svg.remove();
     svg = svgEl('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': fig.title || '' });
@@ -146,6 +151,11 @@ export function renderFigure(src, host) {
         t.x.forEach((_, k) => { const e = t.y_err[k]; if (ok(t, k) && finite(e)) d += `M${X(t.x[k]).toFixed(1)},${Y(t.y[k] - e).toFixed(1)}V${Y(t.y[k] + e).toFixed(1)}`; });
         svgEl('path', { d, class: 'err', stroke: c }, plot);
       }
+      if (t.kind === 'band') {                     // uncertainty band: one closed polygon, translucent
+        const d = t.x.map((_, k) => ok(t, k) ? `${X(t.x[k]).toFixed(1)},${Y(t.y[k]).toFixed(1)}` : null).filter(Boolean);
+        if (d.length > 2) svgEl('path', { d: 'M' + d.join('L') + 'Z', fill: c, 'fill-opacity': 0.18, stroke: 'none' }, plot);
+        return;
+      }
       if (t.kind === 'markers') {
         const r = n > 300 ? 1.3 : W < 600 ? 2.2 : 3.5;
         let d = '';
@@ -179,7 +189,7 @@ export function renderFigure(src, host) {
       traces.forEach((t, j) => {
         let kb = -1;
         px[j].forEach((x, k) => { if (finite(x) && Math.abs(x - best) <= 6 && (kb < 0 || Math.abs(x - best) < Math.abs(px[j][kb] - best))) kb = k; });
-        if (kb < 0 || tip.childElementCount >= 5) return;
+        if (kb < 0 || t.kind === 'band' || tip.childElementCount >= 5) return;
         xv = t.x[kb];
         const row = h('div', 'tip__row'), key = h('i', 'key key--line'); key.style.background = colorOf(t.name || '');
         const err = t.y_err && finite(t.y_err[kb]) ? ` ± ${sigfig(t.y_err[kb], 2)}` : '';

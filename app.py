@@ -48,6 +48,8 @@ def fmt(value, unit):
         return f"{value:.5f} d"
     if unit == "BJD":
         return f"BJD {value:.4f}"
+    if unit == "1/d":
+        return f"{value:.5f} 1/d"
     return f"{value:.6g} {unit}".strip()
 
 
@@ -71,7 +73,8 @@ def show_result(name, title):
     col1.dataframe(pd.DataFrame([{"quantity": k, "value": fmt(v, u)} for k, (v, u) in res.numbers.items()]),
                    hide_index=True, width="stretch")
     col2.subheader("Catalog checks")
-    col2.dataframe(checks_table(res.checks), hide_index=True, width="stretch")
+    col2.dataframe(checks_table(res.checks), hide_index=True, width="stretch",
+                   height=35 * (len(res.checks) + 1) + 3)  # all rows visible, no inner scroll
 
 
 def checks_table(checks):

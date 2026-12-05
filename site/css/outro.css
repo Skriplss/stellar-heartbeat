@@ -1,0 +1,51 @@
+/* ---------- outro: hand-off to the Streamlit app (the practical part) ----------
+   One screen tall, so it is a snap stop of its own and the footer below stays a separate stop. */
+.outro {
+  position: relative; z-index: 3; background: var(--bg);
+  min-height: 100vh; min-height: 100svh;
+  display: flex; align-items: center;
+  padding: var(--sp-9) var(--gutter);
+}
+.outro__inner { width: 100%; max-width: 1560px; margin: 0 auto; padding-top: var(--sp-6); border-top: 1px solid var(--line-2); }
+.outro .kicker { color: var(--heat); }
+.outro h2 {
+  font-size: clamp(44px, 6.4vw, 104px); font-weight: 200; letter-spacing: -0.045em; line-height: .9;
+  max-width: 14ch; margin-bottom: var(--sp-6);
+}
+.outro h2 em { color: var(--ink); font-weight: 500; white-space: nowrap; }   /* "krok za krokom" stays on one line */
+.outro__lede {
+  max-width: 52ch; margin-bottom: var(--sp-7);
+  font-size: clamp(19px, 1.5vw, 23px); line-height: 1.5; font-weight: 300; color: var(--ink-2);
+}
+.outro__go {
+  display: inline-flex; align-items: center; gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-6); min-height: 56px;
+  background: var(--heat); color: var(--bg); text-decoration: none;
+  font: 500 13px/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase;
+  border-radius: 2px;
+  transition: background-color .2s var(--ease-out), box-shadow .2s var(--ease-out);
+}
+.outro__go span { font-size: 1.3em; transition: transform .3s var(--ease-out); }
+.outro__go:hover { color: var(--bg); background: var(--ink); box-shadow: 0 0 0 1px var(--heat); }
+.outro__go:hover span { transform: translateX(6px); }
+.outro__go:focus-visible { outline-offset: 4px; }
+.outro__run { margin: var(--sp-4) 0 0; font: 400 12px/1.6 var(--mono); letter-spacing: .02em; color: var(--ink-3); }
+.outro__run code { font-size: 1em; color: var(--ink-2); background: var(--bg-2); padding: 2px 6px; }
+
+/* the footer lost its "Celá analýza" column to this section: three columns instead of four */
+@media (min-width: 981px) {
+  .footer__grid { grid-template-columns: 2fr 1.4fr 1.2fr; }
+}
+.team li { margin-bottom: var(--sp-1); }
+.team__role { display: block; font: 400 12px/1.5 var(--mono); letter-spacing: .02em; color: var(--ink-3); }
+
+@media (max-width: 600px) {
+  .outro__go { width: 100%; justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .outro__go, .outro__go span { transition: none; }
+}
+/* touch screens: CSS snap (see css/base.css) */
+@media (prefers-reduced-motion: no-preference) and (hover: none) {
+  .outro { scroll-snap-align: start; scroll-snap-stop: always; }
+}
