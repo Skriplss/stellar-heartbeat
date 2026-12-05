@@ -24,14 +24,17 @@ HALF = 0.4            # d, half-width of the parabola window; gives the smallest
 SEARCH = 1.0          # d, a brightening must peak this close to its expected time
 QUIET = (0.2, 0.4)    # |phase| range of the quiet level
 MIN_COVERAGE = 0.8    # share of the parabola window that must contain data
+MIN_QUIET = 50        # whole-orbit figure: an orbit piece needs this many quiet points (KOI-54_filtry.pdf p.3)
 
 
-def load_sap():
+def load_sap(raw=None):
     """Raw SAP flux (the plain sum of the pixels around the star) of Kepler and TESS, cleaned with the filters
     of module profile: no empty points, no bad NASA quality flags, each quarter / sector divided by its quiet
     level, no single-point outliers. Not PDCSAP: NASA's correction distorts the brightenings, most of all in TESS.
+    raw=None -> core.data.load_raw_sap().
     """
-    raw = data.load_raw_sap()
+    if raw is None:
+        raw = data.load_raw_sap()
     period, t0 = catalog.EPHEMERIS["period"], catalog.EPHEMERIS["t0"]
     lc, _ = filters.drop_empty(raw)
     lc, _ = filters.drop_bad_quality(lc)
@@ -219,23 +222,74 @@ def fig_oc(ev, res, labels):
     return fig
 
 
-def fig_overlay(lc, ev, res, labels):
-    """All used brightenings on top of each other, each with its own quiet level subtracted.
-    Kepler and TESS in their own colours: TESS (redder light, other processing) peaks lower."""
-    fig = go.Figure()
-    for mission, events in ev.groupby("mission", sort=False):
-        part = lc[lc.mission == mission]
+def raw_overlay(raw, period, t0):
+    """BEFORE the filters: raw SAP exactly as in the files, the whole orbit (phase -0.5...0.5). Only NaN points
+    are left out (they cannot be drawn), and each orbit is divided by the median of its own quiet part
+    (0.2 <= |phase| <= 0.4), so that all of them sit near 0. No NASA quality mask, no outlier removal, no drift
+    correction: jumps between quarters and drifts stay.
+    Returns {mission: (phase, brightness above the quiet level as a fraction, number of orbits)}.
+    """
+    raw = raw[np.isfinite(raw.time_bjd) & np.isfinite(raw.flux)]
+    out = {}
+    for mission, part in raw.groupby("mission", sort=False):
         t, f = part.time_bjd.values, part.flux.values
+        phase = stats.fold(t, period, t0)
+        orbit = np.floor((t - t0) / period + 0.5)            # same numbering as filters.flare_windows()
         x, y = [], []
-        for e in events.itertuples():
-            near = np.abs(t - res["t0"] - e.n * res["period"]) < 0.1 * res["period"]
-            x.append(stats.fold(t[near], res["period"], res["t0"]))
-            y.append((f[near] - e.quiet) * 100)
-        fig.add_trace(go.Scattergl(x=np.concatenate(x), y=np.concatenate(y), mode="markers",
-                                   name=f"{labels[mission]} ({len(events)})",
+        for n in np.unique(orbit):
+            this = orbit == n
+            quiet = this & (np.abs(phase) >= QUIET[0]) & (np.abs(phase) <= QUIET[1])
+            if quiet.any():
+                x.append(phase[this])
+                y.append(f[this] / np.median(f[quiet]) - 1)
+        if x:
+            out[mission] = (np.concatenate(x), np.concatenate(y), len(x))
+    return out
+
+
+def clean_overlay(raw, period, t0):
+    """AFTER the filters, the whole orbit (phase -0.5...0.5), as KOI-54_filtry.pdf p.3 of module B says:
+    F1-F4 of module profile (empty points, bad NASA flags, each quarter / sector to its quiet level, single
+    outliers), then each orbit inside one quarter / sector is divided by a parabola through its quiet points,
+    the brightening (|phase| < 0.1) masked, as in Welsh et al. 2011. A piece with fewer than MIN_QUIET quiet
+    points is dropped. F5-F6 keep only +-4.2 d around the peak, so they cannot give a whole orbit.
+    For the figure only: all numbers of the modules come from the F5-F6 windows.
+    Same return value as raw_overlay()."""
+    df, _n = filters.drop_empty(raw)
+    df, _n = filters.drop_bad_quality(df)
+    df = filters.normalise_segments(df, period, t0)
+    df, _n = filters.drop_outliers(df, period, t0)
+    out = {}
+    for mission, part in df.groupby("mission", sort=False):
+        t, f, segment = part.time_bjd.values, part.flux.values, part.segment.values
+        phase = stats.fold(t, period, t0)
+        orbit = np.floor((t - t0) / period + 0.5)
+        x, y, orbits = [], [], set()
+        for s in np.unique(segment):
+            for n in np.unique(orbit[segment == s]):
+                this = (segment == s) & (orbit == n)
+                quiet = this & (np.abs(phase) >= filters.FLARE)
+                if quiet.sum() < MIN_QUIET:
+                    continue
+                x0 = t0 + n * period                          # periastron of this orbit: keeps the fit well scaled
+                curve = np.polyval(np.polyfit(t[quiet] - x0, f[quiet], 2), t[this] - x0)
+                x.append(phase[this])
+                y.append(f[this] / curve - 1)
+                orbits.add(n)
+        if x:
+            out[mission] = (np.concatenate(x), np.concatenate(y), len(orbits))
+    return out
+
+
+def fig_overlay(parts, labels, title):
+    """All orbits on top of each other, phase -0.5...0.5. parts: from raw_overlay() or clean_overlay().
+    The number in the legend is the number of orbits drawn."""
+    fig = go.Figure()
+    for mission, (x, y, count) in parts.items():
+        fig.add_trace(go.Scattergl(x=x, y=y * 100, mode="markers", name=f"{labels[mission]} ({count})",
                                    marker=dict(size=3, color=plotting.COLORS[mission], opacity=0.4)))
     fig.add_vline(x=0, line=dict(dash="dot", color=plotting.TEXT), annotation_text="maximum")
-    fig.update_layout(title=f"All brightenings overlaid: {' vs '.join(labels.values())}", xaxis_title=plotting.PHASE_LABEL,
+    fig.update_layout(title=title, xaxis_title=plotting.PHASE_LABEL, xaxis_range=[-0.5, 0.5],
                       yaxis_title="Brightness above the quiet level (%)")
     return fig
 
@@ -281,7 +335,10 @@ def analyze(lc=None, ephemeris=None) -> Result:
     The input ephemeris is used only to mask brightenings in detrend() and to number them.
     """
     if lc is None:
-        lc = load_sap()
+        raw = data.load_raw_sap()
+        lc = load_sap(raw)
+    else:                                         # given data (tests: synthetic) are treated as raw, no NASA flags
+        raw = lc if "quality" in lc else lc.assign(quality=0)
     eph = ephemeris or catalog.EPHEMERIS          # read after loading: the loader fills in t0
     lc = data.detrend(lc, eph["period"], eph["t0"])
 
@@ -326,7 +383,10 @@ def analyze(lc=None, ephemeris=None) -> Result:
     labels = {m: mission_label(lc, m) for m in lc.mission.unique()}
     figures = [fig_lightcurve(lc, ev), fig_comb(freq, power, p_comb, span),
                fig_periodogram(freq, power, p_comb, span), fig_oc(used, res, labels),
-               fig_overlay(lc, used, res, labels)]
+               fig_overlay(clean_overlay(raw, res["period"], res["t0"]), labels,
+                           "All orbits overlaid, AFTER the filters (F1–F4 of module profile + parabola per orbit)"),
+               fig_overlay(raw_overlay(raw, res["period"], res["t0"]), labels,
+                           "All orbits overlaid, BEFORE the filters: raw SAP as in the files")]
     figures = [without_webgl(fig) for fig in figures]
     if len(res["tess_oc"]):
         figures.append(kepler_vs_tess(lc, labels, n_kepler, res, amp, amp_tess))
