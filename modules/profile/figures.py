@@ -107,14 +107,28 @@ def _roll(quarter):
     return 0 if quarter == 0 else (quarter - 1) % 4
 
 
-def raw_lightcurve(raw):
+# The browser draws every point as its own SVG element: point clouds are thinned for display only (the analysis
+# uses every point). Raw curve: every 3rd point (1.5 h) within ±1.25 d of a flare, so the 21-h peak keeps its
+# height; every 32nd (16 h) in the quiet parts, where the level changes slowly: ~3 300 points instead of 16 000
+# (in Chrome 350 -> ~100 ms). Profile: every 20th point as the grey haze, ~3 200; its median line uses all.
+THIN_FLARE, THIN_QUIET, THIN_PROFILE = 3, 32, 20
+
+
+def _thin(df, period, t0):
+    """Display subset of a light curve: dense near the flares, sparse between them."""
+    near = np.abs(stats.fold(df.time_bjd.values, period, t0)) < 0.03
+    k = np.arange(len(df))
+    return df[np.where(near, k % THIN_FLARE == 0, k % THIN_QUIET == 0)]
+
+
+def raw_lightcurve(raw, period, t0):
     """Before the filters: raw Kepler SAP flux, each quarter at its own level (different CCD), with drifts."""
     kep = raw[(raw.mission == "Kepler") & np.isfinite(raw.flux)]
     kep = kep.assign(x=kep.time_bjd - plotting.BKJD0, flux=kep.flux / np.median(kep.flux))
     fig = go.Figure()
     shown = []
     for roll in range(4):
-        part = kep[kep.segment.map(_roll) == roll].iloc[::4]         # every 4th point (~2 h): display only
+        part = _thin(kep[kep.segment.map(_roll) == roll], period, t0)
         quarters = ", ".join(f"Q{q}" for q in sorted(part.segment.unique()))
         fig.add_trace(go.Scatter(x=part.x, y=part.flux, mode="markers", name=f"poloha CCD {roll + 1}: {quarters}",
                                  marker=dict(size=3, color=ROLL_COLORS[roll]),
@@ -152,13 +166,13 @@ def _bracket(fig, x0, x1, y, label, side):
 
 
 def profile_with_model(points, centers, med, err, fit, shape, period, t0, n_fit):
-    """The whole orbit: Kepler points folded (every 6th, ~11 000: light for the browser), the mean profile as a
+    """The whole orbit: Kepler points folded (every 20th, ~3 200: light for the browser), the mean profile as a
     line, the fitted model; the flare widths of the smooth model as brackets (shape = its shape_numbers: the
     ripple moves the crossings of the raw profile). No residual panel (the user dropped it): the tidal ripple the
     model leaves out is seen on the profile line itself. points, centers, med, err: the whole-orbit data
     (filters.whole_orbit); n_fit: complete flares in the fit."""
     phase = stats.fold(points.time_bjd.values, period, t0)
-    ph, fl = _in_window(phase[::6], points.flux.values[::6])
+    ph, fl = _in_window(phase[::THIN_PROFILE], points.flux.values[::THIN_PROFILE])
     c, m, _e = _in_window(centers, med, err)
     grid = _model_grid()
     shift = _relevel(lambda x: model_curve(x, fit, period), grid, c, m)
@@ -167,7 +181,7 @@ def profile_with_model(points, centers, med, err, fit, shape, period, t0, n_fit)
         return model_curve(x, fit, period) + shift
 
     fig = go.Figure([
-        go.Scatter(x=ph, y=fl, mode="markers", name="merania (každé 6.)", hoverinfo="skip",
+        go.Scatter(x=ph, y=fl, mode="markers", name=f"merania (každé {THIN_PROFILE}.)", hoverinfo="skip",
                    marker=dict(size=2, color=plotting.COLORS["points"], opacity=0.3)),
         go.Scatter(x=c, y=m, mode="lines", name=f"medián, {len(c)} intervalov na obeh",
                    line=dict(width=1.5, color=plotting.COLORS["Kepler"])),

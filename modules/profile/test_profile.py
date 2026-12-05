@@ -268,7 +268,7 @@ def test_raw_lightcurve_y_axis_fits_the_data():
     # Regression: plotly's autorange made room for the arrow label and the quarter labels, the axis stretched
     # to 0.8-1.2 and the 0.7% flares became invisible.
     from modules.profile import figures
-    fig = figures.raw_lightcurve(raw_two_quarters())
+    fig = figures.raw_lightcurve(raw_two_quarters(), P, 2454953.5)
     ys = np.concatenate([np.asarray(tr.y) for tr in fig.data])
     lo, hi = fig.layout.yaxis.range
     assert lo < ys.min() and hi > ys.max() and (hi - lo) < 1.5 * (ys.max() - ys.min())
@@ -278,7 +278,7 @@ def test_labels_have_light_text_on_dark_boxes():
     # Streamlit's theme paints annotation text on its own: a label box must set its text colour itself.
     df, truth = synthetic(seed=0)
     res = analyze(df, {"period": P, "t0": truth["t0"]})
-    figs = [f for f in res.figures if not isinstance(f, pd.DataFrame)] + [figures.raw_lightcurve(raw_two_quarters())]
+    figs = [f for f in res.figures if not isinstance(f, pd.DataFrame)] + [figures.raw_lightcurve(raw_two_quarters(), P, 2454953.5)]
     boxes = [a for f in figs for a in f.layout.annotations if a.bgcolor]
     assert boxes and all(a.bgcolor == figures.LABEL_BG and a.font.color == figures.INK for a in boxes)
 
@@ -406,3 +406,25 @@ def test_chi2_valley_has_no_grey_catalog_box():
     valley = [f for f in res.figures if not isinstance(f, pd.DataFrame) and f.layout.title.text.startswith("Ako presne")][0]
     assert not [sh for sh in valley.layout.shapes if sh.type == "rect"]
     assert any("katalóg" in a.text for a in valley.layout.annotations)
+
+
+def test_point_clouds_are_thinned_for_the_browser_but_keep_the_flares():
+    # SVG draws every point as its own element: 16 000 raw points took ~350 ms, 11 000 profile points ~200 ms.
+    # Quiet parts are thinned hard, the flares lightly: every flare peak is still drawn at its height.
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    figs = [f for f in res.figures if not isinstance(f, pd.DataFrame)]
+    raw = [f for f in figs if f.layout.title.text.startswith("Surový")][0]
+    x = np.concatenate([np.asarray(t.x, float) for t in raw.data])
+    y = np.concatenate([np.asarray(t.y, float) for t in raw.data])
+    kep = df[df.mission == "Kepler"]
+    assert len(x) < 0.12 * len(kep)
+    norm = kep.flux / np.median(kep.flux)
+    orbit_no = np.round((kep.time_bjd - truth["t0"]) / P)
+    shown_no = np.round((x + 2454833 - truth["t0"]) / P)
+    for n in np.unique(orbit_no):
+        near = np.abs(kep.time_bjd - (truth["t0"] + n * P)) < 0.5
+        if near.sum() > 10:                                   # a flare with data: its peak is drawn
+            assert y[shown_no == n].max() > norm[near].max() - 1e-3
+    prof = [f for f in figs if f.layout.title.text.startswith("Priemerné")][0]
+    assert len(prof.data[0].x) < 0.06 * len(kep)
