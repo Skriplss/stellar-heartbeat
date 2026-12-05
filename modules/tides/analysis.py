@@ -7,7 +7,7 @@ The same steps as notebooks/C (see the notebooks for the long explanations and e
      done twice, with outliers dropped by MAD in between
   4. all modes fitted together; final S/N; harmonic test |n - round(n)| < 1 / (T f_orb)
   5. beats of the two main modes (90th and 91st harmonics)
-  6. one TESS sector against Kepler: arUsagee 90 and 91 resolved
+  6. one TESS sector against Kepler: are 90 and 91 resolved
 
 Kepler gives the analysis (4 years -> fine frequency resolution); TESS only figure 4.
 Amplitudes are fractions in the code, ppm or % only for display.
@@ -267,7 +267,8 @@ def analyze(lc=None, ephemeris=None) -> Result:
     f_orb = 1 / period
 
     # 1. Kepler without the brightening (NOT lc.flatten(): its 2-day window would eat the brightening)
-    kepler = lc[lc.mission == "Kepler"] if (lc.mission == "Kepler").any() else lc
+    has_kepler = bool((lc.mission == "Kepler").any())
+    kepler = lc[lc.mission == "Kepler"] if has_kepler else lc
     kepler = data.detrend(kepler, period, t0)
     time, flux = kepler.time_bjd.values, kepler.flux.values
     e_fit, tp, resid = fit_brightening(time, flux, period, t0)
@@ -278,12 +279,18 @@ def analyze(lc=None, ephemeris=None) -> Result:
     clean = modes[modes.n >= N_MIN]
     strong = clean[clean.sn >= SN_STRONG]
 
-    # 5. beats of the two strongest modes
-    m1, m2 = sorted([modes.loc[0], modes.loc[1]], key=lambda m: m.f)      # f1 < f2
+    # 5. beats of the two strongest modes. Only among n >= N_MIN: below that a leftover of the
+    # brightening or a slow drift can be stronger than the real pulsations.
+    if len(clean) < 2:
+        raise RuntimeError(f"fewer than two oscillations found above n = {N_MIN}")
+    i1, i2 = clean.index[:2]                        # modes is sorted by amplitude
+    m1, m2 = sorted([modes.loc[i1], modes.loc[i2]], key=lambda m: m.f)      # f1 < f2
+    # expected: two exact neighbouring harmonics (90 and 91); say so in explain if not
+    pair_ok = bool(m1.harmonic and m2.harmonic and round(m2.n) - round(m1.n) == 1)
     df_beat = m2.f - m1.f
     beat_period = 1 / df_beat
     beat_amplitude = 2 * (m1.amp + m2.amp)          # crest to trough when the two are in step
-    others = modes.drop(index=[0, 1])
+    others = modes.drop(index=[i1, i2])
     y_two = resid - sinusoids(time, t_mid, 0.0, others.f.values, others.a.values, others.b.values)
     # loudest when the two phases agree: dphi = 0 (mod 2 pi)
     t_loud = t_mid - (np.arctan2(m2.b, m2.a) - np.arctan2(m1.b, m1.a)) / (2 * np.pi * df_beat)
@@ -313,7 +320,7 @@ def analyze(lc=None, ephemeris=None) -> Result:
         "f1_harmonic": (float(m1.n), "× f_orb"),
         "f2_harmonic": (float(m2.n), "× f_orb"),
         "beat_period": (float(beat_period), "d"),
-        "beat_amplitude": (float(beat_amplitude * 100), "%"),
+        "beat_amplitude": (float(beat_amplitude), "fraction"),
         "n_modes": (int(len(strong)), f"modes with S/N ≥ {SN_STRONG:g}, n ≥ {N_MIN}"),
         "n_harmonic": (int(strong.harmonic.sum()), "of them exact harmonics"),
     }
@@ -330,8 +337,9 @@ def analyze(lc=None, ephemeris=None) -> Result:
 
     explain = (
         f"Between brightenings the two stars oscillate with periods of about {24 / m1.f:.1f} hours. "
-        f"We found {len(clean)} oscillations (frequencies above {N_MIN} times the orbital one); "
-        f"{int(clean.harmonic.sum())} of them sit at exact whole multiples of the orbital frequency, "
+        f"We found {len(strong)} clear oscillations (signal at least {SN_STRONG:g} times the noise, "
+        f"frequencies above {N_MIN} times the orbital one); "
+        f"{int(strong.harmonic.sum())} of them sit at exact whole multiples of the orbital frequency, "
         f"as close as {T / 365.25:.0f} years of Kepler data can tell: the tide at each close pass sets the "
         f"stars ringing, the way a strike sets a bell ringing. "
         f"The two strongest are the {ordinal(m1.n)} and {ordinal(m2.n)} multiples, {m1.f:.5f} and {m2.f:.5f} "
@@ -339,8 +347,14 @@ def analyze(lc=None, ephemeris=None) -> Result:
         f"{m2.amp * 1e6:.0f} ppm (parts per million of the brightness). "
         f"Together they beat (drift in and out of step) with a period of {beat_period:.2f} days, "
         f"the orbital period within {abs(beat_period / period - 1):.1%}, and a full swing of "
-        f"{beat_amplitude:.2%} (catalog about {catalog.BEAT_AMP:.1%}), loudest "
+        f"{beat_amplitude:.2%} (catalog about {catalog.BEAT_AMP:.1%}), loudest on average "
         f"{abs(loud_phase) * period:.1f} days {'before' if loud_phase < 0 else 'after'} closest approach."
         + tess_note
     )
+    if not pair_ok:
+        explain += (f" Warning: the two strongest oscillations are not two neighbouring exact harmonics "
+                    f"(n = {m1.n:.3f} and {m2.n:.3f}); check the period and the data.")
+    if not has_kepler:
+        explain += (" Warning: no Kepler data, only TESS: its sectors are too short to separate "
+                    "the 90th and 91st harmonics.")
     return Result(module="tides", figures=figures, numbers=numbers, checks=checks, explain=explain)
