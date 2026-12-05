@@ -428,3 +428,22 @@ def test_point_clouds_are_thinned_for_the_browser_but_keep_the_flares():
             assert y[shown_no == n].max() > norm[near].max() - 1e-3
     prof = [f for f in figs if f.layout.title.text.startswith("Priemerné")][0]
     assert len(prof.data[0].x) < 0.06 * len(kep)
+
+
+def test_raw_subtitle_states_the_largest_quarter_jump_of_the_data():
+    # The subtitle said 4.5 % by hand; the data give 4.8 %: the number is taken from the data now.
+    raw = raw_two_quarters()                                  # Q8 at 1.00, Q9 at 1.03 of the raw flux
+    fig = figures.raw_lightcurve(raw, P, 2454953.5)
+    lev = raw.groupby("segment").flux.median() / np.median(raw.flux)
+    jump = figures.sk(100 * lev.diff().abs().max(), ".1f")
+    assert f"až o {jump} %" in fig.layout.title.subtitle.text
+
+
+def test_profile_peak_label_is_the_data_peak_like_the_explain():
+    # The arrow said +0.71 % (model peak) while explain and the table said 0.70 % (data): both now say the data's.
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    prof = [f for f in res.figures if not isinstance(f, pd.DataFrame) and f.layout.title.text.startswith("Priemerné")][0]
+    label = [a.text for a in prof.layout.annotations if "vrchol" in a.text][0]
+    pct = label.split("+")[1].split(" %")[0]
+    assert f"o {pct} %" in res.explain

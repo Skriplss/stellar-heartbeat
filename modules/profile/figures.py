@@ -134,6 +134,8 @@ def raw_lightcurve(raw, period, t0):
                                  marker=dict(size=3, color=ROLL_COLORS[roll]),
                                  hovertemplate="%{x:.2f} d, %{y:.4f}<extra></extra>"))
         shown.append(part.flux.values)
+    level = kep.groupby("segment").flux.median()
+    jump = level.diff().abs().max()                       # largest step between neighbouring quarters
     for q, part in kep.groupby("segment"):
         fig.add_annotation(x=part.x.median(), y=part.flux.quantile(0.99), text=f"Q{q}", showarrow=False,
                            yshift=16, font=dict(size=11, color=MUTED))
@@ -147,7 +149,8 @@ def raw_lightcurve(raw, period, t0):
     fig.update_layout(xaxis_title=TIME_LABEL, yaxis_title="Tok SAP / jeho celkový medián", margin=dict(b=120),
                       yaxis_range=[lo - 0.1 * (hi - lo), hi + 0.25 * (hi - lo)])
     _titles(fig, "Surový tok SAP z Keplera, pred našimi filtrami",
-            "Každý štvrťrok sa teleskop otočil o 90° a hviezda padla na iný CCD čip: úroveň skáče až o 4,5 %, "
+            "Každý štvrťrok sa teleskop otočil o 90° a hviezda padla na iný CCD čip: úroveň skáče až o "
+            f"{sk(100 * jump, '.1f')} %, "
             "každý 4. štvrťrok sa opakuje. Špičky sú zjasnenia (0,7 %).", height=560)
     fig.update_layout(legend=dict(orientation="h", y=-0.22, x=0, xanchor="left", yanchor="top",
                                   itemsizing="constant"))          # legend dots larger than the 3-px markers
@@ -165,12 +168,13 @@ def _bracket(fig, x0, x1, y, label, side):
                        bgcolor=LABEL_BG, font=dict(size=13, color=LABEL_INK))
 
 
-def profile_with_model(points, centers, med, err, fit, shape, period, t0, n_fit):
+def profile_with_model(points, centers, med, err, fit, shape, period, t0, n_fit, data_amp):
     """The whole orbit: Kepler points folded (every 20th, ~3 200: light for the browser), the mean profile as a
     line, the fitted model; the flare widths of the smooth model as brackets (shape = its shape_numbers: the
     ripple moves the crossings of the raw profile). No residual panel (the user dropped it): the tidal ripple the
     model leaves out is seen on the profile line itself. points, centers, med, err: the whole-orbit data
-    (filters.whole_orbit); n_fit: complete flares in the fit."""
+    (filters.whole_orbit); n_fit: complete flares in the fit; data_amp: flare height of the data, as in the
+    explain and the numbers table, written at the peak of the blue line (the model peaks 0.01 % higher)."""
     phase = stats.fold(points.time_bjd.values, period, t0)
     ph, fl = _in_window(phase[::THIN_PROFILE], points.flux.values[::THIN_PROFILE])
     c, m, _e = _in_window(centers, med, err)
@@ -189,7 +193,8 @@ def profile_with_model(points, centers, med, err, fit, shape, period, t0, n_fit)
                    line=dict(width=2.5, color=plotting.COLORS["flare"])),
     ])
     base, amp = shape["base"] + shift, shape["amplitude"]
-    fig.add_annotation(x=shape["peak_phase"], y=base + amp, text=f"<b>vrchol</b>: +{sk(100 * amp, '.2f')} %",
+    top = np.nanargmax(m)
+    fig.add_annotation(x=c[top], y=m[top], text=f"<b>vrchol</b>: +{sk(100 * data_amp, '.2f')} %",
                        ax=70, ay=-5, xanchor="left", arrowcolor=INK, bgcolor=LABEL_BG,
                        font=dict(size=13, color=LABEL_INK))
     _bracket(fig, shape["half_left"], shape["half_right"], base + amp / 2,
