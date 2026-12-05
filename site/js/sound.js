@@ -60,7 +60,7 @@ export function buildTracks(lc, P, len = RATE) {
 
 /** The sound engine: HUD loop (heart + ringing) tied to the story, and the tides player. Nothing plays until clicked. */
 export function createSound(scene) {
-  let ctx = null, bufs = null, tracks = null, hud = null, player = null, prevT = null, visible = true, mode = 'loop';
+  let ctx = null, bufs = null, tracks = null, hud = null, player = null, visible = true;
   const mix = { heart: 0.8, ring: 0.6 }, state = { on: false };
 
   function ensure() {
@@ -85,18 +85,9 @@ export function createSound(scene) {
   function levels() {
     if (!hud) return;
     const on = state.on && visible;
-    ramp(hud.heart.g, on && mode === 'loop' ? mix.heart : 0);
+    ramp(hud.heart.g, on ? mix.heart : 0);   // heart and ringing together, through the whole story, until the charts
     ramp(hud.ring.g, on ? mix.ring : 0);
   }
-  // one heartbeat when the story's stars pass periastron: the heart track from 0.06 orbit before the peak
-  function thump() {
-    const src = new AudioBufferSourceNode(ctx, { buffer: bufs.heart, loop: true }), g = new GainNode(ctx, { gain: 0 });
-    const t0 = ctx.currentTime;
-    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(mix.heart, t0 + 0.005);
-    g.gain.setValueAtTime(mix.heart, t0 + 0.14); g.gain.linearRampToValueAtTime(0, t0 + 0.15);
-    src.connect(g).connect(ctx.out); src.start(t0, 0.94); src.stop(t0 + 0.16);
-  }
-
   return {
     state, mix,
     async setOn(on) {
@@ -107,16 +98,6 @@ export function createSound(scene) {
     setMix(k, v) { mix[k] = v; if (ctx) levels(); },
     /** called when the 3D stage enters or leaves the screen */
     setVisible(v) { visible = v; if (ctx) levels(); },
-    /** called every rendered frame with the story state */
-    frame(st) {
-      const m = st.s < 0.8 ? 'loop' : 'story';            // hero: free-running at 1 s per orbit; story: follow the scene
-      if (m !== mode) { mode = m; if (ctx) levels(); }
-      if (ctx && state.on && visible && mode === 'story' && prevT !== null) {
-        const crossed = (prevT < 0 && st.t >= 0) || (prevT > 0 && st.t <= 0);
-        if (crossed && Math.abs(st.t - prevT) < 5) thump();
-      }
-      prevT = st.t;
-    },
     /** tides player: play one track in a loop, or stop it (key = null) */
     async play(key) {
       ensure(); await ctx.resume();

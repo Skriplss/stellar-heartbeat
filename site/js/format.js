@@ -31,6 +31,7 @@ export function display(v, unit) {
   const u = (unit || '').trim();
   if (u === 'fraction') return { value: v * 100, unit: '%' };
   if (u === 'deg') return { value: v, unit: '°' };
+  if (u === 'modes' || u === 'count') return { value: v, unit: '' };   // a count: the text names what is counted
   if (u === 'R_sun' || u === 'Rsun') return { value: v, unit: 'R☉' };
   return { value: v, unit: u };
 }

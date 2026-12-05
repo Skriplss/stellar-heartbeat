@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from core import catalog, data, plotting, stats
@@ -55,6 +56,27 @@ def fmt(value, unit):
     return f"{value:.6g} {unit}".strip()
 
 
+# figures a module still returns but the app does not show (the presenter's choice)
+HIDDEN_TITLES = ("Zoom: 2.5 days",)
+MAX_MARKERS = 3000   # per point cloud: tens of thousands of SVG markers freeze the browser tab
+
+
+def lighten(fig):
+    """Copy of the figure where every point cloud keeps at most MAX_MARKERS points (every k-th point).
+    Only the display is thinned; the module's numbers come from all the data. Lines (models) stay whole."""
+    fig = go.Figure(fig)
+    for tr in fig.data:
+        n = 0 if tr.x is None else len(tr.x)
+        if tr.type == "scatter" and "markers" in (tr.mode or "markers") and n > MAX_MARKERS:
+            k = -(-n // MAX_MARKERS)
+            for key in ("x", "y", "customdata", "text", "hovertext"):
+                if tr[key] is not None and not isinstance(tr[key], str) and len(tr[key]) == n:
+                    tr[key] = tr[key][::k]
+            if tr.marker.color is not None and not isinstance(tr.marker.color, str) and len(tr.marker.color) == n:
+                tr.marker.color = tr.marker.color[::k]
+    return fig
+
+
 def show_result(name, title):
     res, err = run_module(name)
     if not is_ready(res):
@@ -68,8 +90,9 @@ def show_result(name, title):
     for fig in res.figures:
         if isinstance(fig, pd.DataFrame):
             st.dataframe(fig, width="stretch")
-        else:
-            st.plotly_chart(fig, width="stretch")
+        elif not (fig.layout.title.text or "").startswith(HIDDEN_TITLES):
+            st.plotly_chart(lighten(fig), width="stretch")
+
     col1, col2 = st.columns(2)
     col1.subheader("Numbers")
     col1.dataframe(pd.DataFrame([{"quantity": k, "value": fmt(v, u)} for k, (v, u) in res.numbers.items()]),

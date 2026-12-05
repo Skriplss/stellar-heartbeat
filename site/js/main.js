@@ -100,7 +100,6 @@ async function main() {
     const st = story.update(dt, viewEl.clientWidth / Math.max(1, viewEl.clientHeight));
     view.render(st);
     hud(st, view.project);
-    sound?.frame(st);
     cards.forEach((c, k) => c.classList.toggle('is-active', st.beat === k + 1));
     // reduced motion: draw on demand only (scroll, resize); otherwise keep the stars alive
     if (onScreen && !document.hidden && !reduced) requestAnimationFrame(frame); else running = false;
