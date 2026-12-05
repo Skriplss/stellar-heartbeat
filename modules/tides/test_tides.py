@@ -53,3 +53,30 @@ def test_a_strong_slow_signal_is_not_taken_for_the_main_pair(synthetic):
     assert res.numbers["f1_harmonic"][0] == pytest.approx(90, abs=0.01)
     assert res.numbers["f2_harmonic"][0] == pytest.approx(91, abs=0.01)
     assert "Warning" not in res.explain
+
+
+def test_snapshot_round_trip(result, tmp_path):
+    """save_snapshot -> load_snapshot gives back the same numbers, checks, explain and figures."""
+    from modules.tides.analysis import load_snapshot, save_snapshot
+    path = tmp_path / "snapshot.json"
+    save_snapshot(result, path)
+    back = validate(load_snapshot(path), REQUIRED_KEYS["tides"])
+    assert back.numbers == result.numbers
+    assert [(c.name, c.ours, c.ok) for c in back.checks] == [(c.name, c.ours, c.ok) for c in result.checks]
+    assert back.explain == result.explain
+    assert [type(f).__name__ for f in back.figures] == [type(f).__name__ for f in result.figures]
+
+
+def test_saved_snapshot_is_from_the_current_code():
+    """The app shows modules/tides/snapshot.json. If analysis.py changed, run `python -m modules.tides`."""
+    import json
+    from modules.tides.analysis import SNAPSHOT, analyze, code_version
+    assert SNAPSHOT.exists(), "no snapshot: run python -m modules.tides"
+    assert json.loads(SNAPSHOT.read_text())["code"] == code_version(), \
+        "analysis.py changed since the snapshot was made: run python -m modules.tides"
+    validate(analyze(), REQUIRED_KEYS["tides"])     # no arguments -> the snapshot, no data needed
+
+
+def test_figures_do_not_need_webgl(result):
+    """A Scattergl plot is empty in a browser without WebGL (graphics acceleration off)."""
+    assert all(trace.type != "scattergl" for fig in result.figures if hasattr(fig, "data") for trace in fig.data)
