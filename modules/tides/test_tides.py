@@ -80,3 +80,25 @@ def test_saved_snapshot_is_from_the_current_code():
 def test_figures_do_not_need_webgl(result):
     """A Scattergl plot is empty in a browser without WebGL (graphics acceleration off)."""
     assert all(trace.type != "scattergl" for fig in result.figures if hasattr(fig, "data") for trace in fig.data)
+
+
+def test_classification_of_non_harmonic_modes():
+    """Put in a coupled pair (n = 22.42 + 68.58 = 91, the parent) and a lone non-harmonic (n = 57.3):
+    the pair must be typed "coupled pair" with each other as partner, the lone one "free mode"."""
+    df, truth = make_koi54_like(seed=3, years=2.0)
+    f_orb = 1 / truth["period"]
+    x = df.time_bjd.values - truth["t0"]
+    extra = sum(2e-4 * np.sin(2 * np.pi * n * f_orb * x + ph) for n, ph in ((22.42, 0.3), (68.58, 1.1), (57.3, 2.0)))
+    df = df.assign(flux=df.flux * (1 + extra))
+    res = analyze(df, {"period": truth["period"], "t0": truth["t0"]})
+    table = res.figures[1]
+    row = lambda n: table[(table["n = f / f_orb"].astype(float) - n).abs() < 0.01].iloc[0]  # noqa: E731
+    assert row(68.58)["type"] == "coupled pair" and "22.4" in row(68.58)["partner / note"]
+    assert row(57.3)["type"] == "free mode"
+    assert row(90)["type"] == row(91)["type"] == "harmonic"
+
+
+def test_numbers_are_number_and_unit(result):
+    """Contract: (number, "unit"); n_modes and n_harmonic count modes."""
+    assert result.numbers["n_modes"][1] == result.numbers["n_harmonic"][1] == "modes"
+    assert all(isinstance(v, (int, float)) and isinstance(u, str) for v, u in result.numbers.values())
