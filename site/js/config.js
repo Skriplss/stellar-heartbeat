@@ -359,7 +359,7 @@ export const SERIES = ['var(--s1)', 'var(--s2)', 'var(--s3)'];
 
 // The practical part: the Streamlit analysis app the closing section links to. Locally it runs at this address
 // (`streamlit run app.py`); change it to the deployed address if the app is hosted.
-export const APP_URL = 'http://localhost:8501';
+export const APP_URL = 'https://heartbeat-koi54.streamlit.app/';
 
 // a sentence under a check row whose verdict needs context (regex on the module's check name); a third item is
 // the `help` of a "?" on that row (same shape as a figure's help)
