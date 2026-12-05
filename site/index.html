@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KOI-54 — hviezda s tlkotom srdca</title>
+<meta name="description" content="Dve horúce hviezdy na pretiahnutej dráhe rozbúchajú svetlo KOI-54 ako srdce každých 41,8 dňa. Hackatónová analýza dát z Keplera a TESS.">
+<link rel="preload" href="fonts/newsreader-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/newsreader-latin-ext-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Ccircle cx=%275%27 cy=%278%27 r=%273%27 fill=%27%23c8d6ff%27/%3E%3Ccircle cx=%2712%27 cy=%278%27 r=%272.6%27 fill=%27%23f0a04b%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/story.css">
+<link rel="stylesheet" href="css/results.css">
+<link rel="stylesheet" href="css/sound.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/build/three.module.js",
+               "three/addons/": "./vendor/three/examples/jsm/" } }
+</script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<div class="sample-banner" id="sample-banner" role="status" hidden>
+  <strong>Ukážkové dáta</strong> — <span>súbor data/koi54.json sa nenašiel, čísla a grafy modulov nižšie sú len zástupné. Spustite <code>python scripts/build_site_data.py</code>.</span>
+</div>
+<a class="skip" href="#results">Preskočiť na výsledky</a>
+<div class="sound" id="sound" role="group" aria-label="Zvuk: sonifikácia svetelnej krivky"></div>
+
+<main>
+<section class="story" id="story" aria-label="Príbeh hviezdy KOI-54">
+  <div class="stage" id="stage" aria-hidden="true">
+    <div class="stage__view" id="view"></div>
+    <div class="hud-labels" id="labels"></div>
+    <div class="hud-readout" id="readout">
+      <div><span class="k">t</span><span class="v" data-r="t">—</span><span class="u">d od periastra</span></div>
+      <div><span class="k">vzd.</span><span class="v" data-r="sep">—</span><span class="u">R☉</span></div>
+      <div><span class="k">jas</span><span class="v" data-r="flux">—</span><span class="u">% nad pokojom</span></div>
+    </div>
+    <p class="hud-note" id="exag"></p>
+    <figure class="ecg" id="ecg">
+      <svg id="ecg-svg" role="img" aria-label="Poskladaná svetelná krivka z Keplera"></svg>
+      <figcaption class="ecg__cap">Svetelná krivka z Keplera poskladaná na <span data-scene="period">41,8</span> d<span class="wide-only"> · skutočné dáta</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="steps">
+    <header class="step hero" data-beat="hero">
+      <p class="kicker">KOI-54 · HD 187091 · KIC 8112039 · v súhvezdí Labuť</p>
+      <h1 class="hero__title">Hviezda s <em>tlkotom</em> srdca</h1>
+      <p class="hero__sub">Každých <span class="num" data-scene="period">41,8</span> dňa sa dve horúce hviezdy mihnú tesne popri sebe a ich svetlo poskočí ako pulz na monitore.</p>
+      <a class="scroll-cue" href="#beat-a"><span>Posúvajte a sledujte jeden obeh</span><i aria-hidden="true"></i></a>
+    </header>
+
+    <div class="step" data-beat="a" id="beat-a"><article class="card">
+      <p class="card__n">01 / Dvojica</p>
+      <h2>Dve hviezdy, takmer dvojčatá</h2>
+      <p>KOI-54 nie je jedna hviezda, ale dve. Obe sú horúce hviezdy spektrálneho typu <b>A</b>: povrch majú teplý asi <span class="num">8500 K</span> a <span class="num">8800 K</span>, o polovicu viac ako Slnko, preto svietia modrobielo.</p>
+      <p>Každá má hmotnosť asi <span class="num">2,3 M☉</span> (hmotností Slnka) a je o niečo viac ako dvakrát väčšia ako Slnko.</p>
+    </article></div>
+
+    <div class="step" data-beat="b"><article class="card card--right">
+      <p class="card__n">02 / Dráha</p>
+      <h2>Dráha natiahnutá do dĺžky</h2>
+      <p>Ich dráha je veľmi pretiahnutá: excentricita <span class="num">e = 0,83</span> (0 je kružnica, pri 1 by sa dráha už neuzavrela). Jeden obeh trvá <span class="num" data-scene="period">41,8</span> dňa. V najväčšej vzdialenosti sú od seba <span class="num" data-scene="sepMax">156</span> R☉.</p>
+      <p>Pozeráme sa na ňu takmer kolmo, sklon je iba <span class="num">i ≈ 5,5°</span>, ako na ciferník hodín na stene. Hviezdy sa preto nikdy navzájom nezakryjú: <b>žiadne zákryty</b>.</p>
+    </article></div>
+
+    <div class="step" data-beat="c"><article class="card">
+      <p class="card__n">03 / Periastrum</p>
+      <h2>Tesný prelet</h2>
+      <p>V periastre, bode najväčšieho priblíženia, sa vzdialenosť zmenší na <span class="num" data-scene="sepMin">14,5</span> R☉, iba asi <span class="num" data-scene="sepMinRstar">6,4</span> polomeru hviezdy (podľa katalógovej dráhy). Podobne ako Mesiac dvíha príliv na Zemi, každá hviezda vytiahne tú druhú do tvaru vajíčka.</p>
+      <p>Každá hviezda zároveň ohrieva stranu partnerky, ktorá je k nej otočená. Podľa druhého Keplerovho zákona preletia týmto úsekom asi za deň.</p>
+    </article></div>
+
+    <div class="step" data-beat="d"><article class="card">
+      <p class="card__n">04 / Tlkot</p>
+      <h2>Pulz vo svetle</h2>
+      <p>Natiahnuté a ohriate hviezdy nám ukazujú viac žiariaceho povrchu, a tak sa dvojica asi na deň zjasní zhruba o <span class="num">0,7 %</span> a potom sa upokojí.</p>
+      <p>Keď štyri roky dát z Keplera poskladáme podľa orbitálnej periódy, vyzerajú ako elektrokardiogram: krivka na monitore je skutočná nameraná svetelná krivka.</p>
+    </article></div>
+
+    <div class="step" data-beat="e"><article class="card">
+      <p class="card__n">05 / Dozvuk</p>
+      <h2>Potom hviezdy zvonia</h2>
+      <p>Každý prelet do hviezd udrie ako do zvona. Kmitajú ďalej presne s <span class="num">90</span>-násobkom a <span class="num">91</span>-násobkom orbitálnej frekvencie: celé čísla, pretože kmity budia slapy.</p>
+      <p>Dva blízke tóny vytvárajú zázneje, ako dve mierne rozladené ladičky, a dávajú vlnenie s rozkmitom asi <span class="num">0,1 %</span>, viditeľné po celej dráhe.</p>
+    </article></div>
+  </div>
+</section>
+
+<section class="results" id="results" aria-labelledby="results-title">
+  <header class="results__head">
+    <p class="kicker">Čo sme namerali</p>
+    <h2 id="results-title">Tri otázky, <em>odpovede z dát</em></h2>
+    <p class="lede">Náš vlastný postup na svetelných krivkách z Keplera (2009–2013) a TESS (2019–2024). Pri každej odpovedi je publikovaná hodnota, s ktorou by sa mala zhodovať.</p>
+  </header>
+  <div id="acts"></div>
+</section>
+</main>
+
+<footer class="footer" id="footer">
+  <div class="footer__grid">
+    <div>
+      <p class="kicker">Dáta a zdroje</p>
+      <ul class="plain" id="sources">
+        <li>Svetelné krivky: NASA <b>Kepler</b> a <b>TESS</b>, z archívu MAST (Mikulski Archive for Space Telescopes).</li>
+        <li>Katalógové hodnoty: Welsh et al. 2011, ApJS 197, 4 — <a href="https://arxiv.org/abs/1102.1730">arXiv:1102.1730</a>.</li>
+      </ul>
+    </div>
+    <div>
+      <p class="kicker">O 3D zobrazení</p>
+      <p>Veľkosti hviezd, vzdialenosti a časovanie vychádzajú z katalógovej dráhy a Keplerovej rovnice. Slapové natiahnutie a ohrev sú <b>zveličené ×60</b>, aby boli viditeľné; textúra povrchu a žiara sú umelecké.</p>
+    </div>
+    <div>
+      <p class="kicker">Celá analýza</p>
+      <p>Každé číslo na tejto stránke pochádza z analytickej aplikácie. Spustíte ju lokálne:</p>
+      <pre class="cmd"><code>streamlit run app.py</code></pre>
+    </div>
+    <div>
+      <p class="kicker">Tím</p>
+      <p>Hackathon 2026 · perióda a amplitúda (A), profil zjasnenia (B), slapové kmity (C), kostra a vizualizácia (Dmytro).</p>
+      <p class="meta" id="generated"></p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

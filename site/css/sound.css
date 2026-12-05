@@ -1,0 +1,33 @@
+/* ---------- sound: HUD toggle (fixed, shown while the story is on screen) and the tides player ---------- */
+.sound { position: fixed; top: var(--sp-5); left: var(--gutter); z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); max-width: 300px; transition: opacity .3s ease-out, visibility .3s; }
+.sound.is-off { opacity: 0; visibility: hidden; }
+.sound button { font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); background: rgba(9, 11, 16, .72); border: 1px solid var(--line-2); min-height: 36px; padding: 0 var(--sp-3); cursor: pointer; }
+.sound button:hover { color: var(--ink); border-color: var(--ink-3); }
+.sound button:focus-visible, .sound-player__b:focus-visible { outline: 2px solid var(--heat); outline-offset: 2px; }
+.sound__toggle { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.sound__toggle svg { width: 15px; height: 15px; }
+.sound__toggle .w { opacity: .25; transition: opacity .2s; }
+.sound__toggle[aria-pressed="true"] { color: var(--heat); border-color: var(--heat-dim); }
+.sound__toggle[aria-pressed="true"] .w { opacity: 1; }
+.sound__hint { color: var(--ink-3); text-transform: none; letter-spacing: .02em; }
+.sound__panel { flex-basis: 100%; background: rgba(9, 11, 16, .9); border: 1px solid var(--line-2); padding: var(--sp-3) var(--sp-4); }
+.sound__mix { display: grid; grid-template-columns: 9ch 1fr; align-items: center; gap: var(--sp-3); font: 400 11px var(--mono); color: var(--ink-2); margin-bottom: var(--sp-2); }
+.sound__mix input { accent-color: var(--heat); width: 100%; min-height: 24px; }
+.sound__note { margin: var(--sp-2) 0 0; font: 400 10.5px/1.5 var(--mono); color: var(--ink-3); }
+
+.sound-player { margin-top: var(--sp-7); padding: var(--sp-5) var(--sp-6); background: var(--bg-1); border-left: 2px solid var(--heat); }
+.sound-player .kicker { color: var(--heat); }
+.sound-player__text { max-width: 72ch; color: var(--ink-2); font-size: 18px; line-height: 1.55; margin: var(--sp-3) 0 var(--sp-4); }
+.sound-player__row { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.sound-player__b { font: 500 12px/1.2 var(--mono); letter-spacing: .04em; color: var(--ink); background: var(--bg-2); border: 1px solid var(--line-2); min-height: 44px; padding: var(--sp-2) var(--sp-4); cursor: pointer; }
+.sound-player__b:hover { border-color: var(--ink-3); }
+.sound-player__b[aria-pressed="true"] { border-color: var(--heat); color: var(--heat); }
+.sound-player__b[aria-pressed="true"]::before { content: "■ "; }
+.sound-player__note { margin: var(--sp-3) 0 0; font: 400 11px/1.5 var(--mono); color: var(--ink-3); }
+
+@media (max-width: 760px), (max-aspect-ratio: 9/10) {
+  .sound { top: var(--sp-3); left: var(--sp-4); max-width: 55vw; }
+  .sound__hint { display: none; }
+  .sound-player { padding: var(--sp-4); }
+  .sound-player__text { font-size: 16px; }
+}

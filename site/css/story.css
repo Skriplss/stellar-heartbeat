@@ -1,0 +1,128 @@
+/* ---------- pinned stage + scrolling steps ---------- */
+.story { position: relative; }
+.stage {
+  position: sticky; top: 0; z-index: 0;
+  height: 100vh; height: 100svh; overflow: hidden;
+  background: radial-gradient(120% 80% at 70% 40%, #0d1018 0%, var(--bg) 60%);
+}
+.stage__view, .stage__view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.steps { position: relative; z-index: 2; margin-top: -100vh; margin-top: -100svh; pointer-events: none; }
+.steps a, .steps .card { pointer-events: auto; }
+/* one step = one screen, so a snap stop lands on the middle of a beat */
+.step { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; padding: 0 var(--gutter); }
+
+/* ---------- hero ---------- */
+.hero {
+  min-height: 100vh; min-height: 100svh;
+  flex-direction: column; align-items: flex-start; justify-content: flex-end;
+  padding-bottom: clamp(48px, 11vh, 120px);
+}
+.hero__title {
+  font-size: clamp(64px, 12.5vw, 208px);
+  font-weight: 200; letter-spacing: -0.045em; line-height: .86;
+  margin: 0 0 var(--sp-5) -0.04em;
+  text-shadow: 0 2px 40px #07080c;
+}
+.hero__title em { font-weight: 600; color: var(--ink); }
+.hero__sub {
+  max-width: 34ch; font-size: clamp(19px, 1.6vw, 24px); line-height: 1.45; color: var(--ink-2);
+  font-weight: 300; text-shadow: 0 1px 16px #07080c;
+}
+.hero .kicker { color: var(--ink-2); }
+.scroll-cue {
+  margin-top: var(--sp-6); display: inline-flex; align-items: center; gap: var(--sp-3);
+  min-height: 44px; font: 500 12px var(--mono); letter-spacing: .14em; text-transform: uppercase;
+  color: var(--ink-2); text-decoration: none;
+}
+.scroll-cue i { display: block; width: 1px; height: 44px; background: linear-gradient(var(--heat), transparent); transform-origin: top; animation: cue 2.4s var(--ease-out) infinite; }
+.scroll-cue:hover { color: var(--heat); }
+@keyframes cue { 0% { transform: scaleY(0); } 60% { transform: scaleY(1); opacity: 1; } 100% { transform: scaleY(1); opacity: 0; } }
+
+/* ---------- story cards ---------- */
+.card {
+  width: min(440px, 100%);
+  padding: var(--sp-6) var(--sp-6) var(--sp-5);
+  background: linear-gradient(180deg, rgba(9, 11, 16, .9), rgba(9, 11, 16, .78));
+  border-left: 1px solid var(--line-2);
+  font-size: 18px; line-height: 1.6; color: var(--ink-2);
+  transition: border-color .3s ease-out;
+}
+.card.is-active { border-left-color: var(--heat); }
+.card--right { margin-left: auto; margin-right: clamp(0px, 6vw, 120px); }
+.card h2 { font-size: clamp(34px, 3.4vw, 52px); color: var(--ink); margin-bottom: var(--sp-5); }
+.card b { color: var(--ink); }
+.card__n { color: var(--heat); }
+
+/* ---------- HUD over the 3D view ---------- */
+.hud-labels { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.hud-label {
+  position: absolute; left: 0; top: 0; will-change: transform;
+  font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2);
+  transition: opacity .3s ease-out;
+}
+.hud-label { --r: 0px; }
+.hud-label .tag { position: absolute; left: calc(22px + var(--r)); top: calc(-26px - var(--r)); white-space: nowrap; }
+.hud-label .tag::before { content: "• "; color: var(--star); }
+.hud-label .lead { position: absolute; left: calc(3px + var(--r)); top: calc(-3px - var(--r)); width: 26px; height: 1px; background: var(--ink-3); transform: rotate(-45deg); transform-origin: 0 0; opacity: .7; }
+.hud-label.is-flip .tag { left: auto; right: calc(22px + var(--r)); }
+.hud-label.is-flip .lead { left: auto; right: calc(3px + var(--r)); transform: rotate(45deg); transform-origin: 100% 0; }
+.hud-label.is-ref { color: var(--heat); }
+.hud-label.is-ref .tag::before { color: var(--heat); }
+.hud-label.is-hidden { opacity: 0; }
+
+.hud-readout {
+  position: absolute; top: var(--sp-5); right: var(--gutter); z-index: 3;
+  font: 400 11px/1.9 var(--mono); letter-spacing: .06em; color: var(--ink-3);
+  font-variant-numeric: tabular-nums; text-align: right;
+}
+.hud-readout .k { text-transform: uppercase; letter-spacing: .14em; margin-right: var(--sp-3); }
+.hud-readout .v { color: var(--ink); display: inline-block; min-width: 7ch; }
+.hud-readout .u { margin-left: var(--sp-2); }
+.hud-note {
+  position: absolute; right: var(--gutter); top: 104px; z-index: 3; max-width: 40ch; margin: 0; text-align: right;
+  font: 400 11px/1.6 var(--mono); letter-spacing: .04em; color: var(--heat);
+  transition: opacity .3s ease-out;
+}
+
+/* ---------- the ECG monitor ---------- */
+.ecg {
+  position: absolute; right: var(--gutter); bottom: var(--sp-6); z-index: 1; margin: 0;
+  width: min(460px, 38vw); height: 150px;
+  transition: width .5s var(--ease-out), height .5s var(--ease-out), bottom .5s var(--ease-out), opacity .4s ease-out;
+}
+.ecg.is-big { width: min(760px, 52vw); height: 250px; }
+.ecg svg { display: block; width: 100%; height: calc(100% - 22px); overflow: visible; }
+.ecg__cap { font: 400 10.5px/22px var(--mono); letter-spacing: .08em; color: var(--ink-3); text-align: right; white-space: nowrap; }
+.ecg .grid line { stroke: var(--line); stroke-width: 1; }
+.ecg .axis text, .ecg .note { font: 400 10px var(--mono); fill: var(--ink-3); letter-spacing: .04em; }
+.ecg .note--heat { fill: var(--heat); }
+.ecg .ghost { fill: none; stroke: var(--ink-3); stroke-opacity: .28; stroke-width: 1; }
+.ecg .trace { fill: none; stroke: var(--heat); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(240, 160, 75, .55)); }
+.ecg .head { fill: #ffe2bf; }
+.ecg .head-glow { fill: var(--heat); opacity: .35; }
+
+/* ---------- 2D fallback badge ---------- */
+.fallback-note { position: absolute; left: var(--gutter); bottom: var(--sp-4); z-index: 3; font: 400 10.5px var(--mono); color: var(--ink-3); letter-spacing: .06em; }
+
+/* same query as NARROW in js/story.js: the camera reframes for exactly this layout.
+   Top: readout, then the monitor (heartbeat and ringing only), then the note. Bottom: the card. Middle: the stars. */
+@media (max-width: 760px), (max-aspect-ratio: 9/10) {
+  .step { align-items: flex-end; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .hero { padding-bottom: 12vh; padding-bottom: 12svh; }
+  .card, .card--right { margin: 0; width: 100%; max-width: 620px; padding: var(--sp-4) var(--sp-5); font-size: 15.5px; line-height: 1.5; background: rgba(9, 11, 16, .92); }
+  .card h2 { font-size: 30px; margin-bottom: var(--sp-3); }
+  .card p { margin-bottom: var(--sp-3); }
+  .card__n { margin-bottom: var(--sp-2); }
+  .hud-readout { top: var(--sp-3); right: var(--sp-4); font-size: 10px; line-height: 1.7; }
+  .hud-note { right: var(--sp-4); top: 72px; max-width: 70vw; font-size: 10px; }
+  .stage.ecg-on .hud-note { top: 214px; }
+  .ecg, .ecg.is-big { left: var(--sp-4); right: var(--sp-4); width: auto; top: 72px; bottom: auto; height: 130px; }
+  .ecg:not(.is-big) { opacity: 0; }
+  .hud-label { font-size: 9.5px; }
+  .hud-label .l, .wide-only { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-cue i { animation: none; }
+  .ecg, .hud-label, .card { transition: none; }
+}
