@@ -10,7 +10,7 @@ from scipy.optimize import least_squares
 
 from core import catalog, data, orbit, stats
 from core.contract import Check, Result
-from modules.profile import filters
+from modules.profile import filters, result_cache
 
 # P/1001 ~ 1 h per bin: much narrower than the ~19 h flare, still ~60 Kepler points per bin.
 # Odd, so that one bin is centred exactly on phase 0 and the peak is not split between two bins.
@@ -162,9 +162,9 @@ def chi2_scan(centers, med, err, period, e_values, i_fixed=None):
 
 
 def running_mean_one_ripple(centers, flux):
-    """Running mean over exactly one period of the 90th orbital harmonic (P/90 = 11 h): a sine averaged
-    over its whole period is 0, so the ripple disappears (the 91st harmonic too, to ~1%), but the flare
-    gets wider. Used only to check the shape numbers without any model; the Result does not use it."""
+    """Running mean over one ripple period: round(1/90 / step) bins, 11 at NBINS = 1001, which is exactly
+    1/91 of the orbit (P/91 = 11.0 h). A sine averaged over its whole period is 0, so the 91st harmonic
+    disappears and the 90th (P/90 = 11.1 h) drops to ~1%, but the flare gets wider. Used only to check the shape numbers without any model; the Result does not use it."""
     step = centers[1] - centers[0]
     width = int(round((1 / 90) / step)) | 1                    # odd number of bins, centred on each bin
     return uniform_filter1d(flux, width, mode="nearest")
@@ -212,13 +212,23 @@ def model_curve(phase, fit, period):
 def analyze(lc=None, ephemeris=None) -> Result:
     """lc=None -> core.data.load_raw_sap(): raw SAP flux, cleaned here by our own filters (filters.py),
     agreed with Dmytro. A given lc must be raw too (with a quality column; missing = no NASA flags).
-    ephemeris=None -> core.catalog.EPHEMERIS."""
+    ephemeris=None -> core.catalog.EPHEMERIS.
+    On the real data the Result is saved in cache/ and reused while code, data and ephemeris are unchanged
+    (result_cache.py): the fit takes ~15 s, and the app should not redo it after every restart."""
+    raw = data.load_raw_sap() if lc is None else lc
+    ephemeris = catalog.EPHEMERIS if ephemeris is None else ephemeris  # t0 is known once data are loaded
+    if lc is None:
+        key = result_cache.fingerprint(ephemeris)
+        return result_cache.load_or_compute(key, lambda: _analyze(raw, ephemeris))
+    return _analyze(raw, ephemeris)
+
+
+def _analyze(raw, ephemeris):
+    """The whole analysis: filters, mean profile, shape numbers, fit, checks, figures, explain."""
     from modules.profile import figures   # plots live apart, so this file reads as the analysis only
 
-    raw = data.load_raw_sap() if lc is None else lc
     if "quality" not in raw:
         raw = raw.assign(quality=0)
-    ephemeris = catalog.EPHEMERIS if ephemeris is None else ephemeris  # t0 is known once data are loaded
     period, t0 = ephemeris["period"], ephemeris["t0"]
 
     clean, report = filters.clean_sap(raw, period, t0)
@@ -286,7 +296,8 @@ def analyze(lc=None, ephemeris=None) -> Result:
         figures.orientation_grid(fit["e"], period, centers, med, tp=fit["tp"]),
         figures.orbit_sketch(fit["e"], a, R_STAR, catalog.RADIUS),
     ]
-    figs = [f for f in figs if f is not None]   # no TESS data -> no Kepler/TESS figure
+    figs = [f if isinstance(f, pd.DataFrame) else figures.light(f)   # no TESS data -> no Kepler/TESS figure
+            for f in figs if f is not None]
 
     sk = figures.sk                                  # numbers with a decimal comma, as Slovak readers expect
     explain = (                                      # in Slovak, like everything this module shows
