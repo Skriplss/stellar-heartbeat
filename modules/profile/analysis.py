@@ -258,6 +258,11 @@ def _analyze(raw, ephemeris):
                                  model_curve(centers[ok], fit, period)), period)
 
     a = semi_major_axis(period, sum(catalog.MASS)).value
+    # The phase figures show the whole orbit, -0.5..0.5; the fit window has only |phase| < 0.1. For them only:
+    # the same F1-F4, then each orbit levelled by a parabola through its quiet part (filters.whole_orbit).
+    orbit_lc = filters.whole_orbit(raw[raw.mission == "Kepler"], period, t0)
+    orbit_tess = filters.whole_orbit(raw[raw.mission == "TESS"], period, t0)
+    oc, om, oe = mean_profile(orbit_lc, period, t0)
     rp = periastron_distance_rstar(fit["e"], period)
     rp_err = a * e_err / R_STAR
 
@@ -284,19 +289,21 @@ def _analyze(raw, ephemeris):
               "hladký model (→ výsledok)": model_shape, "model, priemer za 11 h": smooth_model}
     table = figures.numbers_table(shapes, fit, free, e_err, e_boot, e_sys, RIPPLE_SYS, rp, rp_err)
     figs = [
-        figures.raw_lightcurve(raw),
+        figures.raw_lightcurve(raw, period, t0),
         report,
-        figures.profile_with_model(kepler, centers, med, err, fit, model_shape, period, t0),
+        figures.profile_with_model(orbit_lc, oc, om, oe, fit, model_shape, period, t0,
+                                   n_fit=len(np.unique(np.round((kepler.time_bjd - t0) / period))),
+                                   data_amp=shape["amplitude"]),
         table,
         figures.chi2_valley(SCAN_E, chi2_fixed, chi2_free, fit["e"], e_err, catalog.ECC, catalog.INCL),
-        figures.kepler_vs_tess(centers, med, tess, period, t0),
-        figures.param_slider(centers, med, fit, period, "e"),
-        figures.param_slider(centers, med, fit, period, "i"),
-        figures.param_slider(centers, med, fit, period, "omega"),
-        figures.orientation_grid(fit["e"], period, centers, med, tp=fit["tp"]),
+        figures.kepler_vs_tess(oc, om, orbit_tess, period, t0),
+        figures.param_slider(oc, om, fit, period, "e"),
+        figures.param_slider(oc, om, fit, period, "i"),
+        figures.param_slider(oc, om, fit, period, "omega"),
+        figures.orientation_grid(fit["e"], period, oc, om, tp=fit["tp"]),
         figures.orbit_sketch(fit["e"], a, R_STAR, catalog.RADIUS),
     ]
-    figs = [f if isinstance(f, pd.DataFrame) else figures.light(f)   # no TESS data -> no Kepler/TESS figure
+    figs = [f if isinstance(f, pd.DataFrame) else figures.finish(f)   # no TESS data -> no Kepler/TESS figure
             for f in figs if f is not None]
 
     sk = figures.sk                                  # numbers with a decimal comma, as Slovak readers expect

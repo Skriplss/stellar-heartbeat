@@ -13,3 +13,7 @@ notebooks/D/renders/
 # site QA screenshots and reports
 site/_qa/
 site/_screens/
+
+# IDE settings
+.idea/
+.vscode/

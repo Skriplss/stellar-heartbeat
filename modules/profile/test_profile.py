@@ -6,7 +6,7 @@ import pytest
 from core import orbit
 from core.contract import REQUIRED_KEYS, validate
 from core.synthetic import make_koi54_like
-from modules.profile import analysis, filters
+from modules.profile import analysis, figures, filters
 from modules.profile.analysis import (analyze, bootstrap_e, fit_heartbeat, mean_profile,
                                       periastron_distance_rstar, semi_major_axis, shape_numbers)
 
@@ -268,20 +268,19 @@ def test_raw_lightcurve_y_axis_fits_the_data():
     # Regression: plotly's autorange made room for the arrow label and the quarter labels, the axis stretched
     # to 0.8-1.2 and the 0.7% flares became invisible.
     from modules.profile import figures
-    fig = figures.raw_lightcurve(raw_two_quarters())
+    fig = figures.raw_lightcurve(raw_two_quarters(), P, 2454953.5)
     ys = np.concatenate([np.asarray(tr.y) for tr in fig.data])
     lo, hi = fig.layout.yaxis.range
     assert lo < ys.min() and hi > ys.max() and (hi - lo) < 1.5 * (ys.max() - ys.min())
 
 
-def test_white_labels_have_dark_text():
-    # Streamlit's dark theme paints annotation text white: a white label box showed nothing at all.
+def test_labels_have_light_text_on_dark_boxes():
+    # Streamlit's theme paints annotation text on its own: a label box must set its text colour itself.
     df, truth = synthetic(seed=0)
     res = analyze(df, {"period": P, "t0": truth["t0"]})
-    from modules.profile import figures
-    figs = [f for f in res.figures if not isinstance(f, pd.DataFrame)] + [figures.raw_lightcurve(raw_two_quarters())]
-    boxes = [a for f in figs for a in f.layout.annotations if a.bgcolor == "white"]
-    assert boxes and all(a.font.color not in (None, "white", "#ffffff") for a in boxes)
+    figs = [f for f in res.figures if not isinstance(f, pd.DataFrame)] + [figures.raw_lightcurve(raw_two_quarters(), P, 2454953.5)]
+    boxes = [a for f in figs for a in f.layout.annotations if a.bgcolor]
+    assert boxes and all(a.bgcolor == figures.LABEL_BG and a.font.color == figures.INK for a in boxes)
 
 
 def test_slider_labels_are_rounded_for_display():
@@ -327,3 +326,124 @@ def test_figures_are_light_enough_for_every_visitor():
     res = analyze(df, {"period": P, "t0": truth["t0"]})
     size = sum(len(pio.to_json(f)) for f in res.figures if not isinstance(f, pd.DataFrame))
     assert size < 0.8e6, f"{size / 1e6:.2f} MB"
+
+
+def test_figures_set_their_own_dark_background():
+    # core.plotting draws neutral curves in near-black ink (#191919) and Streamlit's theme colours each text
+    # element separately: on a background the figure did not fix itself, both vanished. Every figure fixes its
+    # background, every text element's colour, and draws nothing in near-black.
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    for f in res.figures:
+        if isinstance(f, pd.DataFrame):
+            continue
+        assert f.layout.paper_bgcolor == figures.BG and f.layout.plot_bgcolor == figures.BG
+        assert f.layout.font.color == figures.INK and f.layout.title.font.color == figures.INK
+        assert f.layout.legend.font.color == figures.INK
+        for ax in [*f.select_xaxes(), *f.select_yaxes()]:
+            assert ax.tickfont.color == figures.INK and ax.title.font.color == figures.INK, f.layout.title.text
+        drawn = f.to_dict()
+        drawn["layout"].pop("template", None)          # core's default template: overridden by the colours above
+        assert "#191919" not in str(drawn), f.layout.title.text
+
+
+def test_whole_orbit_flattening_keeps_the_flare_and_removes_drift():
+    # Quiet level with a drift within each orbit: after the per-orbit parabola it is flat, the flare stays.
+    df, truth = synthetic(seed=0, puls_amp=0.0)
+    drift = 1 + 1e-3 * ((df.time_bjd - df.time_bjd.min()) % truth["period"]) / truth["period"]
+    flat = filters.flatten_orbits(df.assign(flux=df.flux * drift), truth["period"], truth["t0"])
+    phase = filters.stats.fold(flat.time_bjd.values, truth["period"], truth["t0"])
+    quiet = flat.flux.values[np.abs(phase) > 0.15]
+    noise = np.std(df.flux.values[np.abs(filters.stats.fold(df.time_bjd.values, truth["period"], truth["t0"])) > 0.15])
+    assert abs(np.median(quiet) - 1) < 5e-5 and np.std(quiet) < 1.05 * noise   # drift gone, only the noise left
+    assert flat.flux.values[np.abs(phase) < 0.005].mean() - 1 > 0.004       # the ~0.7% flare is still there
+
+
+def test_phase_figures_show_the_whole_orbit():
+    # The profile, Kepler vs TESS, the sliders and the shape grid show phase -0.5..0.5, not only the flare window.
+    df, truth = synthetic(seed=0)
+    df = pd.concat([df, df.assign(mission="TESS", time_bjd=df.time_bjd + 3650)], ignore_index=True)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    figs = [f for f in res.figures if not isinstance(f, pd.DataFrame)]
+    starts = ("Priemerné zjasnenie", "Tá istá hviezda", "Ako pretiahnutie", "Ako sklon", "Ako natočenie", "Tvar zjasnenia")
+    phase_figs = [f for f in figs if f.layout.title.text.startswith(starts)]
+    assert len(phase_figs) == 6
+    for f in phase_figs:
+        xs = np.concatenate([np.asarray(t.x, float) for t in f.data if t.x is not None])
+        assert xs.min() < -0.45 and xs.max() > 0.45, f.layout.title.text
+
+
+def _profile_figure():
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    return [f for f in res.figures if not isinstance(f, pd.DataFrame) and f.layout.title.text.startswith("Priemerné")][0]
+
+
+def test_profile_model_sits_on_the_quiet_data():
+    # The fit's level C belongs to the flare-window normalisation; on the whole orbit the model is re-levelled.
+    prof = _profile_figure()
+    (x, y), (gx, gy) = [(np.asarray(t.x, float), np.asarray(t.y, float)) for t in prof.data
+                        if (t.name or "").startswith(("medián", "model"))]
+    assert abs(np.nanmedian(y[np.abs(x) > 0.2]) - np.median(gy[np.abs(gx) > 0.2])) < 2e-5
+
+
+def test_profile_is_thin_lines_with_brackets_and_no_residual_panel():
+    # 1001 medians as 8-px markers over the whole orbit merged into a thick chain; five dotted lines at the
+    # flare crowded together; the residual panel was dropped at the user's request.
+    prof = _profile_figure()
+    med = [t for t in prof.data if (t.name or "").startswith("medián")][0]
+    assert med.mode == "lines"
+    assert not [s for s in prof.layout.shapes if s.type == "line" and s.x0 == s.x1]
+    texts = " ".join(a.text for a in prof.layout.annotations)
+    assert "FWHM" in texts and "10 %" in texts and "vrchol" in texts
+    assert not [t for t in prof.data if t.name == "dáta − model"] and "yaxis2" not in prof.layout
+
+
+def test_chi2_valley_has_no_grey_catalog_box():
+    # The user asked to drop the grey catalog band: the catalog e is a thin labelled line instead.
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    valley = [f for f in res.figures if not isinstance(f, pd.DataFrame) and f.layout.title.text.startswith("Ako presne")][0]
+    assert not [sh for sh in valley.layout.shapes if sh.type == "rect"]
+    assert any("katalóg" in a.text for a in valley.layout.annotations)
+
+
+def test_point_clouds_are_thinned_for_the_browser_but_keep_the_flares():
+    # SVG draws every point as its own element: 16 000 raw points took ~350 ms, 11 000 profile points ~200 ms.
+    # Quiet parts are thinned hard, the flares lightly: every flare peak is still drawn at its height.
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    figs = [f for f in res.figures if not isinstance(f, pd.DataFrame)]
+    raw = [f for f in figs if f.layout.title.text.startswith("Surový")][0]
+    x = np.concatenate([np.asarray(t.x, float) for t in raw.data])
+    y = np.concatenate([np.asarray(t.y, float) for t in raw.data])
+    kep = df[df.mission == "Kepler"]
+    assert len(x) < 0.12 * len(kep)
+    norm = kep.flux / np.median(kep.flux)
+    orbit_no = np.round((kep.time_bjd - truth["t0"]) / P)
+    shown_no = np.round((x + 2454833 - truth["t0"]) / P)
+    for n in np.unique(orbit_no):
+        near = np.abs(kep.time_bjd - (truth["t0"] + n * P)) < 0.5
+        if near.sum() > 10:                                   # a flare with data: its peak is drawn
+            assert y[shown_no == n].max() > norm[near].max() - 1e-3
+    prof = [f for f in figs if f.layout.title.text.startswith("Priemerné")][0]
+    assert len(prof.data[0].x) < 0.06 * len(kep)
+
+
+def test_raw_subtitle_states_the_largest_quarter_jump_of_the_data():
+    # The subtitle said 4.5 % by hand; the data give 4.8 %: the number is taken from the data now.
+    raw = raw_two_quarters()                                  # Q8 at 1.00, Q9 at 1.03 of the raw flux
+    fig = figures.raw_lightcurve(raw, P, 2454953.5)
+    lev = raw.groupby("segment").flux.median() / np.median(raw.flux)
+    jump = figures.sk(100 * lev.diff().abs().max(), ".1f")
+    assert f"až o {jump} %" in fig.layout.title.subtitle.text
+
+
+def test_profile_peak_label_is_the_data_peak_like_the_explain():
+    # The arrow said +0.71 % (model peak) while explain and the table said 0.70 % (data): both now say the data's.
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    prof = [f for f in res.figures if not isinstance(f, pd.DataFrame) and f.layout.title.text.startswith("Priemerné")][0]
+    label = [a.text for a in prof.layout.annotations if "vrchol" in a.text][0]
+    pct = label.split("+")[1].split(" %")[0]
+    assert f"o {pct} %" in res.explain

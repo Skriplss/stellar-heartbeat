@@ -1,7 +1,6 @@
-// Scroll -> story state. One state object drives both renderers (WebGL and 2D fallback), the HUD and the ECG.
+// Scroll -> story state. One state object drives both renderers (WebGL and 2D fallback), the HUD and the sound.
 // Steps: 0 hero, 1 the pair, 2 the orbit, 3 periastron, 4 heartbeat, 5 ringing. Step k spans s in [k, k + 1].
 import { wrapT } from './data.js';
-import { fixed } from './format.js';
 
 // One breakpoint for camera framing and page layout (the same query is in css/story.css): narrow = cards at the bottom.
 export const NARROW = matchMedia('(max-width: 760px), (max-aspect-ratio: 9/10)');
@@ -12,7 +11,9 @@ const lerp = (a, b, w) => a + (b - a) * w;
 const lerp3 = (a, b, w) => a.map((v, i) => lerp(v, b[i], w));
 
 // Time (days from periastron) as a function of scroll; linear in between so scrolling runs time forward.
-const T_KEYS = [[1.0, -20.5], [2.0, -14.0], [3.0, -2.6], [4.0, 0.9], [5.0, 6.0], [6.0, 20.6]];
+// Card 03 (s = 3.5, where a snap stop lands) parks 0.15 d before periastron: separation 15 R☉ (minimum 14.5), so the
+// tidal stretch is near its maximum. Parking a day earlier (26 R☉) would leave only a sixth of it.
+const T_KEYS = [[1.0, -20.5], [2.0, -14.0], [3.0, -2.6], [3.5, -0.15], [4.0, 0.9], [5.0, 6.0], [6.0, 20.6]];
 function tScript(s) {
   if (s <= T_KEYS[0][0]) return T_KEYS[0][1];
   for (let k = 1; k < T_KEYS.length; k++) {
@@ -24,18 +25,23 @@ function tScript(s) {
 
 // Camera poses, one per step, held around the step centre and blended at the boundaries.
 // dist in R☉; elev/az in radians; shift moves the subject sideways on screen (fraction of dist) to leave room for text.
+// *Narrow fields replace their base field on phones (NARROW), where the card sits at the bottom.
 const POSES = [
-  { kind: 'orbit', dist: 250, elev: 0.42, az: -2.1, shift: -0.12, spin: 0.025 }, // hero, slow drift
-  { kind: 'chase', dist: 30, elev: 0.14, yaw: 0.5, shift: -0.2, yawNarrow: 0.12, liftNarrow: 0.17, shiftNarrow: -0.03 },                 // the pair: big star A, B far behind
+  { kind: 'orbit', dist: 250, elev: 0.42, az: -2.1, shift: -0.12, lift: -0.07, spin: 0.025 }, // hero, slow drift; stars below the title
+  // the pair: big star A, B far behind. Phone: A low (rising behind the card), B up right, so each tag sits clear of
+  // the other star and of the scale note
+  { kind: 'chase', dist: 30, elev: 0.14, yaw: 0.5, shift: -0.2, yawNarrow: 0.08, liftNarrow: 0.08, shiftNarrow: -0.03, distNarrow: 90 },
   { kind: 'earth', dist: 330, shift: 0.22 },                                       // the orbit, face-on as from Earth
-  { kind: 'orbit', dist: 44, elev: 0.24, az: -1.35, shift: -0.18, follow: 0.5 },  // periastron close-up
-  { kind: 'orbit', dist: 120, elev: 0.5, az: -1.0, shift: -0.2, lift: 0.12, liftNarrow: 0.05 },  // heartbeat: stars upper right, ECG below
-  { kind: 'orbit', dist: 240, elev: 0.62, az: -0.6, shift: -0.16, lift: 0.16, liftNarrow: 0.05 }, // ringing
+  // periastron close-up, side view of the A-B line so the tidal stretch along it shows. Phone: the camera rolls so the
+  // line (its direction at the parked time, A on top) is vertical, which fits the tall space above the card.
+  { kind: 'orbit', dist: 40, elev: 0.24, az: -1.6, shift: -0.18, follow: 0.5, distNarrow: 70, liftNarrow: 0.08, upNarrow: [-0.91, 0.41, 0] },
+  { kind: 'orbit', dist: 120, elev: 0.5, az: -1.0, shift: -0.2, liftNarrow: 0.05 },  // heartbeat: stars right of the card
+  { kind: 'orbit', dist: 240, elev: 0.62, az: -0.6, shift: -0.16, liftNarrow: 0.05 }, // ringing
 ];
 
 function pose(p, pos, aspect, clock, t) {
   const narrow = NARROW.matches;
-  const dist = p.dist * (narrow ? Math.min(2.2, Math.max(1, 1.05 / aspect)) : 1);
+  const dist = narrow ? p.distNarrow ?? p.dist * Math.min(2.2, Math.max(1, 1.05 / aspect)) : p.dist;
   const shift = narrow ? (p.shiftNarrow ?? 0) : p.shift;
   let target = [0, 0, 0], dir, up = [0, 0, 1];
   if (p.kind === 'earth') {
@@ -50,6 +56,7 @@ function pose(p, pos, aspect, clock, t) {
   } else {
     const az = p.az + (p.spin || 0) * clock + (p.follow || 0) * (t / 4);
     dir = [Math.cos(p.elev) * Math.cos(az), Math.cos(p.elev) * Math.sin(az), Math.sin(p.elev)];
+    if (narrow && p.upNarrow) up = p.upNarrow;
   }
   // Screen axes: right = forward x up, screenUp = right x forward (forward = -dir). Moving the target along them
   // pushes the subject the other way on screen: shift > 0 puts it left of centre, lift > 0 puts it higher.
@@ -110,20 +117,17 @@ export function createStory({ sc, steps, reduced }) {
     return {
       s, t, pos, cam, beat, fx: FX, clock,
       sep: Math.hypot(pos[0][0] - pos[1][0], pos[0][1] - pos[1][1]),
-      flux: sc.flux(t),
       refs: Math.max(0.35 * (1 - wScript), smooth(1.5, 2.1, s) * (1 - smooth(2.8, 3.3, s))),
       ring: smooth(4.7, 5.3, s),                       // stars "ringing" (exaggerated pulsation)
-      ecgBig: s > 3.75 && s < 6.1,
-      ecgZoom: smooth(4.75, 5.35, s),                  // zoom the ECG onto the 0.1 % ripples
     };
   }
 
   return { update, measure };
 }
 
-/** HUD: star labels, Mercury label, readout and the exaggeration note. */
-export function createHud({ sc, labelsEl, readoutEl, noteEl, avoid = [] }) {
-  // parts: [text, longOnly]. Long-only parts are hidden on narrow screens (CSS .l), so "A · 8500 K" fits a phone
+/** HUD: star labels, Mercury label and the exaggeration note. */
+export function createHud({ sc, labelsEl, noteEl, avoid = [] }) {
+  // parts: [text, longOnly]. Long-only parts are hidden on narrow screens (CSS .l), so the Mercury tag fits a phone
   const mk = (parts, cls = '') => {
     const el = document.createElement('div');
     el.className = 'hud-label ' + cls;
@@ -133,16 +137,15 @@ export function createHud({ sc, labelsEl, readoutEl, noteEl, avoid = [] }) {
     el.append(lead, tag); labelsEl.append(el);
     return el;
   };
-  const stars = sc.bodies.map(b => mk([['Hviezda ', 1], [`${b.name.replace(/^Star\s*/, '')} · ${b.teff} K`], [` · ${fixed(b.R, 2)} R☉`, 1]]));
+  const stars = sc.bodies.map(b => mk([[`Hviezda ${b.name.replace(/^Star\s*/, '')}`]]));
   const mercury = sc.S.refs?.[0];
   const merc = mercury ? mk([['Dráha ', 1], ['Merkúr'], ['a (pre porovnanie)', 1]], 'is-ref') : null;
-  const r = Object.fromEntries([...readoutEl.querySelectorAll('[data-r]')].map(el => [el.dataset.r, el]));
   const all = [...stars, merc].filter(Boolean);
   const remeasure = () => all.forEach(el => { el._w = 0; });
   document.fonts?.ready.then(remeasure);           // tag widths change once the web font is in
   addEventListener('resize', remeasure);           // and when the short/long label switches
 
-  // Page text over the scene (hero title, cards, readout, note, ECG): a tag goes on the side where it hits none of
+  // Page text over the scene (hero title, cards, note, sound toggle): a tag goes on the side where it hits none of
   // them and stays on screen; if neither side works it is hidden rather than drawn under text or cut at the edge.
   let boxes = [];
   const hits = (x, w, top, bottom) => boxes.some(b => x < b.right && x + w > b.left && top < b.bottom && bottom > b.top);
@@ -158,7 +161,7 @@ export function createHud({ sc, labelsEl, readoutEl, noteEl, avoid = [] }) {
   };
 
   return function draw(state, project) {
-    boxes = [readoutEl, noteEl, ...avoid].filter(e => e.checkVisibility?.({ opacityProperty: true }) !== false).map(e => e.getBoundingClientRect())
+    boxes = [noteEl, ...avoid].filter(e => e.checkVisibility?.({ opacityProperty: true }) !== false).map(e => e.getBoundingClientRect())
       .filter(b => b.width > 0 && b.bottom > 0 && b.top < innerHeight);
     const up = state.cam.up, un = Math.hypot(...up) || 1;
     state.pos.forEach(([x, y], j) => {
@@ -173,10 +176,6 @@ export function createHud({ sc, labelsEl, readoutEl, noteEl, avoid = [] }) {
       const m = mercury, b = m.a * Math.sqrt(1 - m.e * m.e);
       place(merc, project([-m.a * m.e, b, 0]), state.refs > 0.5);
     }
-    const sign = state.t < 0 ? '−' : '+';
-    r.t.textContent = sign + fixed(Math.abs(state.t), 2);
-    r.sep.textContent = fixed(state.sep, 1);
-    r.flux.textContent = (state.flux >= 0 ? '+' : '−') + fixed(Math.abs(state.flux), 3);
     noteEl.textContent = `Veľkosti, vzdialenosti a časovanie v mierke · slapové natiahnutie a ohrev zveličené ×${state.fx}`
       + (state.ring > 0.05 ? ' · dozvuk zobrazený ako pomalé, silno zveličené pulzovanie' : '');
   };

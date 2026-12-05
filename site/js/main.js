@@ -1,11 +1,14 @@
 // Entry point: load data, build the results, start the pinned 3D story (or its 2D fallback).
 import { loadData, prepareScene, fillSceneText } from './data.js';
 import { createStory, createHud } from './story.js';
-import { createEcg } from './ecg.js';
 import { createScene2D } from './scene2d.js';
 import { renderResults } from './results.js';
 import { initSnap } from './snap.js';
 import { createSound, mountHudSound, mountTidesPlayer } from './sound.js';
+import { APP_URL } from './config.js';
+
+// the hand-off to the Streamlit app; its address lives only in config.js (the HTML href is the no-JS fallback)
+for (const a of document.querySelectorAll('[data-app-link]')) a.href = APP_URL;
 
 const $ = id => document.getElementById(id);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -65,28 +68,29 @@ async function main() {
   if (window.AudioContext && data.scene?.lc?.t?.length) {
     sound = createSound(data.scene);
     mountHudSound($('sound'), sound, data.scene.period_d);
-    const tidesCharts = document.querySelector('#act-tides .act__charts');
-    if (tidesCharts) mountTidesPlayer(tidesCharts, sound, data.scene.period_d);
+    // the player sits with the spectrum of the tidal oscillations, the 90th and 91st harmonics (act 04), else at the end of the act
+    const spectrum = [...document.querySelectorAll('#act-tides .fig-block')].find(b => /kmity|oscillations/i.test(b.querySelector('.chart__title')?.textContent || ''));
+    const host = spectrum?.querySelector('.fig-block__text > :last-child') || document.querySelector('#act-tides .act__notes');   // the player is placed right after it
+    if (host) mountTidesPlayer(host, sound, data.scene.period_d);
   }
-  initSnap([...document.querySelectorAll('.steps .step, .results__head, .act')]);
+  initSnap([...document.querySelectorAll('.steps .step, .results__head, .act__block, .outro')]);
 
   const sc = prepareScene(data.scene);
   fillSceneText(sc);
   const stageEl = $('stage'), viewEl = $('view');
   const view = await createView(viewEl, sc);
   const story = createStory({ sc, steps: [...document.querySelectorAll('.steps .step')], reduced });
-  const hud = createHud({ sc, labelsEl: $('labels'), readoutEl: $('readout'), noteEl: $('exag'),
-    avoid: [...document.querySelectorAll('.hero__title, .hero__sub, .hero .kicker, .scroll-cue, .steps .card, #ecg, #sound')] });
-  const ecg = createEcg($('ecg-svg'), sc);
-  const ecgFig = $('ecg'), cards = [...document.querySelectorAll('.steps .card')];
+  const hud = createHud({ sc, labelsEl: $('labels'), noteEl: $('exag'),
+    avoid: [...document.querySelectorAll('.hero__title, .hero__sub, .hero .kicker, .scroll-cue, .steps .card, #sound')] });
+  const cards = [...document.querySelectorAll('.steps .card')];
 
   // render only while the stage is on screen and the tab is visible
   let onScreen = true, running = false, last = performance.now();
   new IntersectionObserver(([e]) => {
-    onScreen = e.isIntersecting; kick();
+    onScreen = e.isIntersecting && e.intersectionRatio > 0; kick();   // edge contact (results heading flush at the top) is not on screen
     $('sound').classList.toggle('is-off', !onScreen);     // the HUD sound control belongs to the story
     sound?.setVisible(onScreen);
-  }).observe(stageEl);
+  }, { threshold: [0, 0.001] }).observe(stageEl);
   document.addEventListener('visibilitychange', kick);
   addEventListener('resize', () => { view.resize(); kick(); });
   addEventListener('scroll', kick, { passive: true });
@@ -96,10 +100,7 @@ async function main() {
     const st = story.update(dt, viewEl.clientWidth / Math.max(1, viewEl.clientHeight));
     view.render(st);
     hud(st, view.project);
-    ecg(st.t, st.ecgZoom);
     sound?.frame(st);
-    ecgFig.classList.toggle('is-big', st.ecgBig);
-    stageEl.classList.toggle('ecg-on', st.ecgBig);   // narrow screens show the monitor only for the heartbeat and ringing
     cards.forEach((c, k) => c.classList.toggle('is-active', st.beat === k + 1));
     // reduced motion: draw on demand only (scroll, resize); otherwise keep the stars alive
     if (onScreen && !document.hidden && !reduced) requestAnimationFrame(frame); else running = false;
