@@ -1,5 +1,23 @@
 """KOI-54, the "heartbeat star": Streamlit app.  Run:  streamlit run app.py"""
 import math
+import shutil
+from pathlib import Path
+
+
+def seed_cache():
+    """On a fresh server (Streamlit Cloud) cache/ is empty, and filling it from MAST takes minutes after every
+    restart. cache_seed/ holds the cleaned light curves (a few MB, no raw FITS) and the profile Result: copy
+    whatever cache/ lacks. Runs before core is imported, because core.catalog reads cache/ephemeris.json then.
+    Files already in cache/ are never overwritten, so a local cache stays as it is."""
+    root = Path(__file__).resolve().parent
+    for src in (root / "cache_seed").rglob("*"):
+        dst = root / "cache" / src.relative_to(root / "cache_seed")
+        if src.is_file() and not dst.exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+
+
+seed_cache()
 
 import numpy as np
 import pandas as pd
