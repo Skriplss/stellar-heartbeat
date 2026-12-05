@@ -28,6 +28,14 @@ a little of the signal). f1, f2 and the beats do not change.
 
 ## Deviations from `tasks/task_C_tides.md`, with reasons
 
+- **`analyze()` with no arguments returns a saved snapshot** (`modules/tides/snapshot.json`, ~550 kB:
+  numbers, checks, explain, figures; no light curves). The full analysis needs `cache/` (not in git) and
+  ~7-10 min of CPU, so colleagues and a server saw no Tides tab. `python -m modules.tides` runs the full
+  analysis and rewrites the snapshot; a test fails if `analysis.py` changed since. `analyze(lc, ephemeris)`
+  with arguments always computes, so plugging in A's period still works: pass the ephemeris.
+- **No WebGL in the beat figure:** `core.plotting.lightcurve` uses `Scattergl`, empty in browsers without
+  graphics acceleration; `_no_webgl()` turns it into `Scatter` (module period does the same). Could live in `core`.
+
 - **Step 3, which peak to take next.** The task says "the highest peak". We take the most noticeable
   one (amplitude / local noise). The tallest leftovers sit in the low-frequency instrumental hum and
   stopped the loop too early. For the strong modes the two rules pick the same peaks.
