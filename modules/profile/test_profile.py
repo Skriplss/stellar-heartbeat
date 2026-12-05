@@ -6,12 +6,18 @@ import pytest
 from core import orbit
 from core.contract import REQUIRED_KEYS, validate
 from core.synthetic import make_koi54_like
-from modules.profile import filters
-from modules.profile.analysis import (analyze, fit_heartbeat, mean_profile, periastron_distance_rstar,
-                                      semi_major_axis, shape_numbers)
+from modules.profile import analysis, filters
+from modules.profile.analysis import (analyze, bootstrap_e, fit_heartbeat, mean_profile,
+                                      periastron_distance_rstar, semi_major_axis, shape_numbers)
 
 P = 41.805
 TO_HOURS = P * 24  # 1 phase unit = P days = P * 24 hours
+
+
+@pytest.fixture(autouse=True)
+def few_bootstrap_draws(monkeypatch):
+    monkeypatch.setattr(analysis, "N_BOOT", 5)       # analyze() only has to run here, not give a good error
+    monkeypatch.setattr(analysis, "SCAN_E", np.array([0.78, 0.83, 0.88]))   # and the chi^2 valley only drawn
 
 
 def synthetic(seed=0, puls_amp=0.0005):
@@ -90,11 +96,14 @@ def test_flare_on_the_border_of_two_segments_is_dropped():
     assert info["flares_kept"] == 0 and info["flares_dropped"] == 1
 
 
-def test_clean_sap_report_adds_up():
+def test_clean_sap_report_adds_up_for_each_mission():
     df, truth = synthetic(seed=0)
+    df = pd.concat([df, df.assign(mission="TESS", time_bjd=df.time_bjd + 3650)], ignore_index=True)
     clean, report = filters.clean_sap(df, truth["period"], truth["t0"])
-    assert report.removed.sum() == len(df) - len(clean)
-    assert report.left.iloc[-1] == len(clean)
+    for m in ("Kepler", "TESS"):
+        n_in, n_out = (df.mission == m).sum(), (clean.mission == m).sum()
+        assert report[f"{m}: odstránené"].sum() == n_in - n_out
+        assert report[f"{m}: zostáva"].iloc[0] == n_in and report[f"{m}: zostáva"].iloc[-1] == n_out
 
 
 # --- shape numbers -----------------------------------------------------------
@@ -157,6 +166,44 @@ def test_fit_with_pulsation_ripple_stays_within_the_task_tolerance():
     assert fit["e"] == pytest.approx(truth["e"], abs=0.05)
 
 
+def test_fit_with_fixed_inclination_keeps_it_and_returns_the_orbit():
+    # i and omega are not constrained at i ~ 5 deg and trade off with e: we fix i at the catalog value.
+    (centers, med, err), truth = synthetic_profile(seed=0, puls_amp=0.0)
+    fit = fit_heartbeat(centers, med, err, truth["period"], i_fixed=5.5)
+    assert fit["i"] == 5.5 and fit["i_err"] == 0.0
+    assert abs(fit["e"] - truth["e"]) < max(3 * fit["e_err"], 0.005)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_ripple_shifts_e_by_less_than_the_quoted_systematic(seed):
+    # Two modes of 0.1% each: about twice the ripple left in KOI-54's residuals. Bootstrap cannot see this
+    # error (the ripple repeats in every flare), so it is quoted separately as RIPPLE_SYS.
+    (centers, med, err), truth = synthetic_profile(seed=seed, puls_amp=0.001)
+    fit = fit_heartbeat(centers, med, err, truth["period"], i_fixed=5.5)
+    assert abs(fit["e"] - truth["e"]) <= analysis.RIPPLE_SYS
+
+
+def test_fit_with_fixed_e_keeps_it():
+    (centers, med, err), truth = synthetic_profile(seed=0, puls_amp=0.0)
+    fit = fit_heartbeat(centers, med, err, truth["period"], e_fixed=0.8, i_fixed=5.5)
+    assert fit["e"] == 0.8 and fit["e_err"] == 0.0 and fit["i"] == 5.5
+
+
+def test_chi2_scan_has_its_minimum_at_the_e_put_in():
+    # chi^2 of the best fit at each fixed e: the lowest point must be the true e (no ripple: checks the code)
+    (centers, med, err), truth = synthetic_profile(seed=0, puls_amp=0.0)
+    e_values = np.arange(0.75, 0.91, 0.02)
+    chi2 = analysis.chi2_scan(centers, med, err, truth["period"], e_values, i_fixed=5.5)
+    assert abs(e_values[np.argmin(chi2)] - truth["e"]) <= 0.01
+
+
+def test_bootstrap_over_flares_gives_a_small_positive_error():
+    df, truth = synthetic(seed=0)
+    clean, _report = filters.clean_sap(df, truth["period"], truth["t0"])
+    sigma = bootstrap_e(clean, truth["period"], truth["t0"], i_fixed=5.5, n=20)
+    assert 0 < sigma < 0.02
+
+
 def test_periastron_distance_of_koi54_is_about_six_stellar_radii():
     rp = periastron_distance_rstar(0.83)
     assert rp == pytest.approx(6.0, rel=0.3)                              # Ogilvie 2014: ~6 R*
@@ -172,3 +219,111 @@ def test_analyze_on_synthetic_returns_all_required_keys():
     res = validate(analyze(df, {"period": P, "t0": truth["t0"]}), REQUIRED_KEYS["profile"])
     assert all(np.isfinite(v) for v, _unit in res.numbers.values())
     assert len(res.checks) == 3 and res.figures and res.explain
+
+
+def test_shape_numbers_in_the_result_are_not_fooled_by_the_ripple():
+    # Synthetic flare is face-on (i = 0): symmetric. On the raw profile the default ripple makes
+    # asymmetry 0.65 and narrows the FWHM; the Result takes the shape from the smooth fitted model.
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    x = np.linspace(-0.1, 0.1, 20_001)
+    clean = orbit.heartbeat_model(x * P, P, 0.0, truth["e"], 0.0, 0.0, 1.0, 0.0)
+    assert res.numbers["asymmetry"][0] == pytest.approx(1.0, abs=0.05)
+    assert res.numbers["fwhm"][0] == pytest.approx(shape_numbers(x, clean, P)["fwhm"], abs=0.5)
+
+
+def test_running_mean_over_one_ripple_period_removes_the_ripple():
+    x = np.linspace(-0.1, 0.1, 1001)                      # NBINS-like step: 11 bins = 1/91 of the orbit
+    ripple = 1e-3 * np.sin(2 * np.pi * 90 * x)
+    smooth = analysis.running_mean_one_ripple(x, 1 + ripple)
+    assert np.abs(smooth[50:-50] - 1).max() < 5e-5         # >95% of the 0.1% ripple is gone
+
+
+def test_parameter_slider_shows_our_profile_and_one_model_at_a_time():
+    from modules.profile import figures
+    (centers, med, err), truth = synthetic_profile(seed=0, puls_amp=0.0)
+    fit = fit_heartbeat(centers, med, err, truth["period"])
+    for name, values in (("e", [0.6, 0.8]), ("i", [0, 45, 90]), ("omega", [0, 90])):
+        fig = figures.param_slider(centers, med, fit, truth["period"], name, values)
+        assert len(fig.data) == 1 + len(values) + 1                # our profile + one curve per value (+ fitted)
+        assert sum(bool(tr.visible) for tr in fig.data[1:]) == 1    # only the selected model is drawn
+        assert len(fig.layout.sliders[0].steps) == len(fig.data) - 1
+
+
+def test_figures_do_not_need_webgl():
+    # Scattergl draws nothing in a browser without WebGL ("WebGL is not supported"): use plain Scatter.
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    kinds = {tr.type for fig in res.figures if not isinstance(fig, pd.DataFrame) for tr in fig.data}
+    assert "scattergl" not in kinds
+
+
+def raw_two_quarters():
+    t = np.arange(0, 360, 29.4 / 1440)
+    return pd.DataFrame({"time_bjd": t + 2454953.5, "flux": 1e5 * (1 + 0.03 * (t // 90 % 2)), "flux_err": 10.0,
+                         "mission": "Kepler", "segment": (t // 90).astype(int) + 8, "cadence_min": 29.4, "quality": 0})
+
+
+def test_raw_lightcurve_y_axis_fits_the_data():
+    # Regression: plotly's autorange made room for the arrow label and the quarter labels, the axis stretched
+    # to 0.8-1.2 and the 0.7% flares became invisible.
+    from modules.profile import figures
+    fig = figures.raw_lightcurve(raw_two_quarters())
+    ys = np.concatenate([np.asarray(tr.y) for tr in fig.data])
+    lo, hi = fig.layout.yaxis.range
+    assert lo < ys.min() and hi > ys.max() and (hi - lo) < 1.5 * (ys.max() - ys.min())
+
+
+def test_white_labels_have_dark_text():
+    # Streamlit's dark theme paints annotation text white: a white label box showed nothing at all.
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    from modules.profile import figures
+    figs = [f for f in res.figures if not isinstance(f, pd.DataFrame)] + [figures.raw_lightcurve(raw_two_quarters())]
+    boxes = [a for f in figs for a in f.layout.annotations if a.bgcolor == "white"]
+    assert boxes and all(a.font.color not in (None, "white", "#ffffff") for a in boxes)
+
+
+def test_slider_labels_are_rounded_for_display():
+    # The fitted value was shown as "120,267°" next to "120°": angles in whole degrees (i to 0.1°), e to 0.001.
+    from modules.profile import figures
+    (centers, med, err), truth = synthetic_profile(seed=0, puls_amp=0.0)
+    fit = {**fit_heartbeat(centers, med, err, truth["period"]), "i": 5.5, "omega": 120.267}
+    for name, decimals in (("omega", 0), ("i", 1), ("e", 3)):
+        fig = figures.param_slider(centers, med, fit, truth["period"], name)
+        labels = [s.label.split("°")[0].split(" ")[0] for s in fig.layout.sliders[0].steps]
+        assert all(len(lab.split(",")[1]) <= decimals if "," in lab else True for lab in labels), labels
+        assert len(labels) == len(set(labels))                     # no "120°" twice
+
+
+def test_kepler_vs_tess_states_no_unverified_cause():
+    df, truth = synthetic(seed=0)
+    df = pd.concat([df, df.assign(mission="TESS", time_bjd=df.time_bjd + 3650)], ignore_index=True)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    tess = [f.layout.title for f in res.figures if not isinstance(f, pd.DataFrame) and "TESS" in f.layout.title.text]
+    texts = [t.text + " " + (t.subtitle.text or "") for t in tess]
+    assert texts and not any("neoveren" in t or "pásmo" in t for t in texts)
+
+
+def test_result_cache_reuses_a_saved_result_and_recomputes_when_anything_changed(tmp_path):
+    from modules.profile import result_cache
+    path, calls = tmp_path / "r.pkl", []
+
+    def compute():
+        calls.append(1)
+        return {"run": len(calls)}
+
+    assert result_cache.load_or_compute("key-1", compute, path) == {"run": 1}
+    assert result_cache.load_or_compute("key-1", compute, path) == {"run": 1} and len(calls) == 1   # from disk
+    assert result_cache.load_or_compute("key-2", compute, path) == {"run": 2}                       # code/data changed
+    path.write_bytes(b"not a pickle")                                                                # broken file
+    assert result_cache.load_or_compute("key-2", compute, path) == {"run": 3}
+
+
+def test_figures_are_light_enough_for_every_visitor():
+    # Every visitor's browser gets all figures of the tab: keep them under 0.8 MB (they were 1.9 MB).
+    import plotly.io as pio
+    df, truth = synthetic(seed=0)
+    res = analyze(df, {"period": P, "t0": truth["t0"]})
+    size = sum(len(pio.to_json(f)) for f in res.figures if not isinstance(f, pd.DataFrame))
+    assert size < 0.8e6, f"{size / 1e6:.2f} MB"
