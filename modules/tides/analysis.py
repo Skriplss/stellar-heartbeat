@@ -7,8 +7,14 @@ The same steps as notebooks/C (see the notebooks for the long explanations and e
      done twice, with outliers dropped by MAD in between
   4. all modes fitted together; final S/N; harmonic test |n - round(n)| < 1 / (T f_orb)
   5. beats of the two main modes (90th and 91st harmonics)
-  6. one TESS sector against Kepler: arUsagee 90 and 91 resolved
+  6. one TESS sector against Kepler: are 90 and 91 resolved
 
+Data: raw SAP flux (the plain sum of the pixels around the star), cleaned with the same filters as
+modules period and profile (modules/profile/filters.py, F1-F4), then core.data.detrend(). Not PDCSAP:
+NASA's correction takes ~1.3% off the 90th and 91st harmonics (SAP 289.0 / 224.7 ppm, PDCSAP
+285.4 / 221.3 ppm) and ~1.5% off the brightening (notebooks/B/pdc_vs_sap.py), and core.data.load_kepler()
+drops ~20% of the points as outliers. With SAP + F1-F4: 64 922 points instead of 52 256, point noise
+57 ppm instead of 71, spectrum noise 1.6 times lower, so many more weak modes pass S/N 7.
 Kepler gives the analysis (4 years -> fine frequency resolution); TESS only figure 4.
 Amplitudes are fractions in the code, ppm or % only for display.
 """
@@ -19,16 +25,34 @@ from scipy.optimize import curve_fit
 
 from core import catalog, data, orbit, plotting, stats
 from core.contract import Check, Result
+from modules.profile import filters
 
 FMIN, FMAX = 0.1, 5.0    # 1/d, spectrum range; the 90th harmonic is at 2.15 1/d
 SN_STOP = 4.0            # prewhitening stops below this S/N (Breger et al. 1993)
 SN_STRONG = 7.0          # the catalog counts modes with S/N > 7 (Welsh et al. 2011, abstract)
+T_WELSH = 321.7          # d, data span of Welsh et al. 2011 (Q0-Q4, section 2.1); we have ~1470 d
 NOISE_HALF = 1.0         # 1/d: noise = mean spectrum amplitude within +-1 1/d
 N_MIN = 30               # below n = 30: brightening leftovers and slow instrumental drift
 OUTLIER_CUT = 5.0        # points further than 5 MAD sigma from the model are dropped
-MAX_MODES = 150          # safety limit on the prewhitening loop
+MAX_MODES = 150          # safety limit on the loop. With SAP (lower noise) it IS reached: the loop
+                         # stops at peaks of S/N ~5, not at 4. The loop takes the most noticeable peak first, so every
+                         # mode above S/N ~5 is found: the S/N >= 7 and >= 15 counts do not depend on it.
 I_FIXED = catalog.INCL   # deg; the brightening fit here is only for subtraction, B does the full one
 OMEGA_FIXED = 0.0        # deg; enters via 3 sin^2(5.5 deg) ~ 0.03, i.e. < 3% of the peak
+
+
+# ---------------------------------------------------------------- 0. data
+def load_sap():
+    """Raw SAP of Kepler and TESS, cleaned step by step with the filters of module profile:
+    F1 no empty points, F2 no points with a bad NASA quality flag, F3 each quarter / sector divided by
+    its quiet level, F4 no single-point outliers (never inside a brightening). Same as module period."""
+    raw = data.load_raw_sap()
+    period, t0 = catalog.EPHEMERIS["period"], catalog.EPHEMERIS["t0"]   # read after loading: t0 is set
+    lc, _ = filters.drop_empty(raw)
+    lc, _ = filters.drop_bad_quality(lc)
+    lc = filters.normalise_segments(lc, period, t0)
+    lc, _ = filters.drop_outliers(lc, period, t0)
+    return lc
 
 
 # ---------------------------------------------------------------- 1. brightening
@@ -258,16 +282,17 @@ def ordinal(x):
 
 
 def analyze(lc=None, ephemeris=None) -> Result:
-    """lc=None -> core.data.load_all(); ephemeris=None -> core.catalog.EPHEMERIS."""
+    """lc=None -> load_sap() (raw SAP, our filters); ephemeris=None -> core.catalog.EPHEMERIS."""
     if lc is None:
-        lc = data.load_all()
+        lc = load_sap()
     if ephemeris is None:
         ephemeris = catalog.EPHEMERIS
     period, t0 = ephemeris["period"], ephemeris["t0"]
     f_orb = 1 / period
 
     # 1. Kepler without the brightening (NOT lc.flatten(): its 2-day window would eat the brightening)
-    kepler = lc[lc.mission == "Kepler"] if (lc.mission == "Kepler").any() else lc
+    has_kepler = bool((lc.mission == "Kepler").any())
+    kepler = lc[lc.mission == "Kepler"] if has_kepler else lc
     kepler = data.detrend(kepler, period, t0)
     time, flux = kepler.time_bjd.values, kepler.flux.values
     e_fit, tp, resid = fit_brightening(time, flux, period, t0)
@@ -277,13 +302,23 @@ def analyze(lc=None, ephemeris=None) -> Result:
     T = time.max() - time.min()
     clean = modes[modes.n >= N_MIN]
     strong = clean[clean.sn >= SN_STRONG]
+    # To compare with the catalog: noise in the spectrum falls as 1 / sqrt(data span), so a mode Welsh et
+    # al. saw at S/N = 7 in 322 d has S/N = 7 * sqrt(T / 322 d) ~ 15 in our ~1470 d.
+    sn_welsh = SN_STRONG * np.sqrt(T / T_WELSH)
+    as_welsh = clean[clean.sn >= sn_welsh]
 
-    # 5. beats of the two strongest modes
-    m1, m2 = sorted([modes.loc[0], modes.loc[1]], key=lambda m: m.f)      # f1 < f2
+    # 5. beats of the two strongest modes. Only among n >= N_MIN: below that a leftover of the
+    # brightening or a slow drift can be stronger than the real pulsations.
+    if len(clean) < 2:
+        raise RuntimeError(f"fewer than two oscillations found above n = {N_MIN}")
+    i1, i2 = clean.index[:2]                        # modes is sorted by amplitude
+    m1, m2 = sorted([modes.loc[i1], modes.loc[i2]], key=lambda m: m.f)      # f1 < f2
+    # expected: two exact neighbouring harmonics (90 and 91); say so in explain if not
+    pair_ok = bool(m1.harmonic and m2.harmonic and round(m2.n) - round(m1.n) == 1)
     df_beat = m2.f - m1.f
     beat_period = 1 / df_beat
     beat_amplitude = 2 * (m1.amp + m2.amp)          # crest to trough when the two are in step
-    others = modes.drop(index=[0, 1])
+    others = modes.drop(index=[i1, i2])
     y_two = resid - sinusoids(time, t_mid, 0.0, others.f.values, others.a.values, others.b.values)
     # loudest when the two phases agree: dphi = 0 (mod 2 pi)
     t_loud = t_mid - (np.arctan2(m2.b, m2.a) - np.arctan2(m1.b, m1.a)) / (2 * np.pi * df_beat)
@@ -313,7 +348,7 @@ def analyze(lc=None, ephemeris=None) -> Result:
         "f1_harmonic": (float(m1.n), "× f_orb"),
         "f2_harmonic": (float(m2.n), "× f_orb"),
         "beat_period": (float(beat_period), "d"),
-        "beat_amplitude": (float(beat_amplitude * 100), "%"),
+        "beat_amplitude": (float(beat_amplitude), "fraction"),
         "n_modes": (int(len(strong)), f"modes with S/N ≥ {SN_STRONG:g}, n ≥ {N_MIN}"),
         "n_harmonic": (int(strong.harmonic.sum()), "of them exact harmonics"),
     }
@@ -323,24 +358,34 @@ def analyze(lc=None, ephemeris=None) -> Result:
         Check("f1, the 90th harmonic", float(m1.f), catalog.F1, "1/d", src, 0.001 / catalog.F1),
         Check("f2, the 91st harmonic", float(m2.f), catalog.F2, "1/d", src, 0.001 / catalog.F2),
         Check("beat amplitude", float(beat_amplitude), catalog.BEAT_AMP, "fraction", src, 0.3),
-        Check(f"modes with S/N > {SN_STRONG:g}", float(len(strong)), 30.0, "", src, 10 / 30),
+        Check(f"modes Welsh et al. could see: S/N > {SN_STRONG:g} in {T_WELSH:.0f} d = S/N > {sn_welsh:.0f} "
+              f"in our {T:.0f} d", float(len(as_welsh)), 30.0, "", src, 10 / 30),
         Check("beat period = orbital period", float(beat_period), float(period), "d",
               "orbital period of the ephemeris", 0.01),
     ]
 
     explain = (
         f"Between brightenings the two stars oscillate with periods of about {24 / m1.f:.1f} hours. "
-        f"We found {len(clean)} oscillations (frequencies above {N_MIN} times the orbital one); "
-        f"{int(clean.harmonic.sum())} of them sit at exact whole multiples of the orbital frequency, "
+        f"We found {len(strong)} clear oscillations (signal at least {SN_STRONG:g} times the noise, "
+        f"frequencies above {N_MIN} times the orbital one); "
+        f"{int(strong.harmonic.sum())} of them sit at exact whole multiples of the orbital frequency, "
         f"as close as {T / 365.25:.0f} years of Kepler data can tell: the tide at each close pass sets the "
         f"stars ringing, the way a strike sets a bell ringing. "
+        f"The catalog lists about 30: it had only {T_WELSH:.0f} days of data, so more noise; counted the same "
+        f"way on our data we get {len(as_welsh)}; the weaker ones were below its noise. "
         f"The two strongest are the {ordinal(m1.n)} and {ordinal(m2.n)} multiples, {m1.f:.5f} and {m2.f:.5f} "
         f"cycles per day (catalog {catalog.F1} and {catalog.F2}), {m1.amp * 1e6:.0f} and "
         f"{m2.amp * 1e6:.0f} ppm (parts per million of the brightness). "
         f"Together they beat (drift in and out of step) with a period of {beat_period:.2f} days, "
         f"the orbital period within {abs(beat_period / period - 1):.1%}, and a full swing of "
-        f"{beat_amplitude:.2%} (catalog about {catalog.BEAT_AMP:.1%}), loudest "
+        f"{beat_amplitude:.2%} (catalog about {catalog.BEAT_AMP:.1%}), loudest on average "
         f"{abs(loud_phase) * period:.1f} days {'before' if loud_phase < 0 else 'after'} closest approach."
         + tess_note
     )
+    if not pair_ok:
+        explain += (f" Warning: the two strongest oscillations are not two neighbouring exact harmonics "
+                    f"(n = {m1.n:.3f} and {m2.n:.3f}); check the period and the data.")
+    if not has_kepler:
+        explain += (" Warning: no Kepler data, only TESS: its sectors are too short to separate "
+                    "the 90th and 91st harmonics.")
     return Result(module="tides", figures=figures, numbers=numbers, checks=checks, explain=explain)

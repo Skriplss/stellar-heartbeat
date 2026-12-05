@@ -22,6 +22,7 @@ from astropy import units as u
 from scipy.signal import find_peaks
 
 from core import catalog, data, orbit, plotting
+from modules.tides.analysis import load_sap   # raw SAP + filters F1-F4, same as step 1 and the module
 from notebooks.C.step1_remove_brightening import F_ORB, I_FIXED, OMEGA_FIXED, PERIOD, e_fit, tp_fit
 from notebooks.C.step3_prewhitening import resid, t      # Kepler without outliers
 from notebooks.C.step2_periodogram import amplitude_spectrum
@@ -34,7 +35,8 @@ m1, m2 = sorted([modes.loc[1], modes.loc[2]], key=lambda m: m.f)   # f1 < f2, fr
 DF = m2.f - m1.f         # 1/d, separation of the two main modes
 
 # %% 1. TESS without the brightening
-tess = data.load_tess()
+tess = load_sap()
+tess = tess[tess.mission == "TESS"]
 print("TESS sectors:", sorted(tess.segment.unique()))
 tess = data.detrend(tess, PERIOD, catalog.EPHEMERIS["t0"])     # NOT lc.flatten()
 

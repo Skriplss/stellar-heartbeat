@@ -3,6 +3,10 @@
 Run cell by cell in PyCharm (# %% cells) or as a whole: python -m notebooks.C.step1_remove_brightening
 Plan:
   1. light curve (synthetic or Kepler) -> core.data.detrend (removes slow instrumental drift)
+     Kepler: raw SAP flux (plain sum of the pixels), cleaned with the filters F1-F4 of module profile,
+     exactly as modules/tides does (load_sap). Not PDCSAP: NASA's correction weakens the signal a little
+     (~1.3% on the 90th/91st harmonics, ~1.5% on the brightening), and core.data.load_kepler() drops
+     ~20% of the points as outliers: SAP gives ~65 000 points instead of ~52 000 and 1.6x lower noise.
   2. fit the smooth physical model core.orbit.heartbeat_model: P and i fixed, e, tp, S, C free
   3. residuals = flux - model: what is left should be the oscillations + noise
   4. check: the 90th and 91st harmonics survive in the residuals;
@@ -14,6 +18,7 @@ from scipy.optimize import curve_fit
 
 from core import catalog, data, orbit, plotting, stats
 from core.synthetic import make_koi54_like
+from modules.tides.analysis import load_sap   # one loader for module and notebooks: same data
 
 USE_SYNTHETIC = False    # False -> real Kepler data (needs `python -m scripts.prefetch` first)
 I_FIXED = catalog.INCL   # 5.5 deg, fixed: at i this small the shape barely depends on i
@@ -28,7 +33,7 @@ if USE_SYNTHETIC:
     df, truth = make_koi54_like(seed=0)
     t0 = truth["t0"]     # synthetic: we know where the brightening is
 else:
-    df = data.load_all()             # as the module will: everything through core.data ...
+    df = load_sap()                  # raw SAP + filters F1-F4, as the module does ...
     df = df[df.mission == "Kepler"]  # ... then Kepler only: 4 years, fine frequency resolution
     t0 = catalog.EPHEMERIS["t0"]     # measured by core.data on the first load
     truth = None
