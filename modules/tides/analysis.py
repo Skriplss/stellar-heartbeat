@@ -364,22 +364,21 @@ def analyze(lc=None, ephemeris=None) -> Result:
               "orbital period of the ephemeris", 0.01),
     ]
 
+    # 5 sentences (CLAUDE.md: 3-5, read aloud, every number with its unit). Warnings only if something is off.
     explain = (
-        f"Between brightenings the two stars oscillate with periods of about {24 / m1.f:.1f} hours. "
-        f"We found {len(strong)} clear oscillations (signal at least {SN_STRONG:g} times the noise, "
-        f"frequencies above {N_MIN} times the orbital one); "
-        f"{int(strong.harmonic.sum())} of them sit at exact whole multiples of the orbital frequency, "
-        f"as close as {T / 365.25:.0f} years of Kepler data can tell: the tide at each close pass sets the "
-        f"stars ringing, the way a strike sets a bell ringing. "
-        f"The catalog lists about 30: it had only {T_WELSH:.0f} days of data, so more noise; counted the same "
-        f"way on our data we get {len(as_welsh)}; the weaker ones were below its noise. "
-        f"The two strongest are the {ordinal(m1.n)} and {ordinal(m2.n)} multiples, {m1.f:.5f} and {m2.f:.5f} "
+        f"Between brightenings the tide of each close pass sets the two stars ringing like struck bells: "
+        f"we found {len(strong)} oscillations (signal at least {SN_STRONG:g} times the noise), and "
+        f"{int(strong.harmonic.sum())} of them make exactly a whole number of swings per orbit. "
+        f"Counted the way the catalog did with its {T_WELSH:.0f} days of data, that is {len(as_welsh)} "
+        f"(catalog about 30); the rest were too weak to see then. "
+        f"The two strongest, with periods of {24 / m1.f:.1f} and {24 / m2.f:.1f} hours, are exactly the "
+        f"{ordinal(m1.n)} and {ordinal(m2.n)} multiples of the orbital frequency: {m1.f:.5f} and {m2.f:.5f} "
         f"cycles per day (catalog {catalog.F1} and {catalog.F2}), {m1.amp * 1e6:.0f} and "
         f"{m2.amp * 1e6:.0f} ppm (parts per million of the brightness). "
-        f"Together they beat (drift in and out of step) with a period of {beat_period:.2f} days, "
-        f"the orbital period within {abs(beat_period / period - 1):.1%}, and a full swing of "
-        f"{beat_amplitude:.2%} (catalog about {catalog.BEAT_AMP:.1%}), loudest on average "
-        f"{abs(loud_phase) * period:.1f} days {'before' if loud_phase < 0 else 'after'} closest approach."
+        f"Together they beat (drift in and out of step) every {beat_period:.2f} days, the orbital period "
+        f"within {abs(beat_period / period - 1):.1%}, with a full swing of {beat_amplitude:.2%} "
+        f"(catalog about {catalog.BEAT_AMP:.1%}), loudest {abs(loud_phase) * period:.1f} days "
+        f"{'before' if loud_phase < 0 else 'after'} closest approach."
         + tess_note
     )
     if not pair_ok:
