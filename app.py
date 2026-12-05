@@ -25,6 +25,13 @@ def get_lightcurve():
         return df, truth["t0"], f"{type(exc).__name__}: {exc}"
 
 
+@st.cache_data(show_spinner="Removing trends…")
+def detrended_lightcurve():
+    """The light curve divided by the slow trends; computed once, not on every slider move."""
+    df, t0, _ = get_lightcurve()
+    return data.detrend(df, catalog.PERIOD, t0)
+
+
 @st.cache_data(show_spinner="Running module…")
 def run_module(name):
     """Call modules.<name>.analyze(). Returns (result, error_text)."""
@@ -59,6 +66,7 @@ def fmt(value, unit):
 # figures a module still returns but the app does not show (the presenter's choice)
 HIDDEN_TITLES = ("Zoom: 2.5 days",)
 MAX_MARKERS = 3000   # per point cloud: tens of thousands of SVG markers freeze the browser tab
+MAX_MARKERS_GL = 20000   # WebGL clouds draw fast, but every rerun sends them to the browser again
 
 
 def lighten(fig):
@@ -67,8 +75,9 @@ def lighten(fig):
     fig = go.Figure(fig)
     for tr in fig.data:
         n = 0 if tr.x is None else len(tr.x)
-        if tr.type == "scatter" and "markers" in (tr.mode or "markers") and n > MAX_MARKERS:
-            k = -(-n // MAX_MARKERS)
+        cap = {"scatter": MAX_MARKERS, "scattergl": MAX_MARKERS_GL}.get(tr.type)
+        if cap and "markers" in (tr.mode or "markers") and n > cap:
+            k = -(-n // cap)
             for key in ("x", "y", "customdata", "text", "hovertext"):
                 if tr[key] is not None and not isinstance(tr[key], str) and len(tr[key]) == n:
                     tr[key] = tr[key][::k]
@@ -235,88 +244,95 @@ df, t0, load_error = get_lightcurve()
 if load_error:
     st.warning(f"Real data could not be loaded ({load_error}). Showing the synthetic light curve.")
 
+# on_change="rerun": only the open tab runs and is sent to the browser (all six at once froze the page)
 tabs = st.tabs(["Overview", "Period & amplitude", "Profile", "Tidal oscillations", "Slide summary",
-                "Other stars"])
+                "Other stars"], key="tab", on_change="rerun")
 
 with tabs[0]:
-    detrended = st.toggle("Trends removed (detrend, Welsh et al. 2011 method)", value=True)
-    shown = data.detrend(df, catalog.PERIOD, t0) if detrended else df
-    fig = plotting.lightcurve(shown, title="Full light curve")
-    st.plotly_chart(fig, width="stretch")
+    if tabs[0].open:
+        detrended = st.toggle("Trends removed (detrend, Welsh et al. 2011 method)", value=True)
+        shown = detrended_lightcurve() if detrended else df
+        fig = plotting.lightcurve(shown, title="Full light curve")
+        st.plotly_chart(lighten(fig), width="stretch")
 
-    st.subheader("One brightening up close")
-    peaks = t0 + catalog.PERIOD * np.arange(0, int((df.time_bjd.max() - t0) / catalog.PERIOD) + 1)
-    peaks = [p for p in peaks if (np.abs(df.time_bjd - p) < 0.5).sum() > 10]
-    k = st.slider("Brightening number", 0, len(peaks) - 1, 0)
-    window = shown[np.abs(shown.time_bjd - peaks[k]) < 3]
-    fig = plotting.lightcurve(window, title=f"Brightening #{k}")
-    fig.add_vline(x=peaks[k] - plotting.BKJD0, line=dict(dash="dot", color=plotting.COLORS["flare"]),
-                  annotation_text="expected peak (t0 + n·P)")
-    st.plotly_chart(fig, width="stretch")
+        st.subheader("One brightening up close")
+        peaks = t0 + catalog.PERIOD * np.arange(0, int((df.time_bjd.max() - t0) / catalog.PERIOD) + 1)
+        peaks = [p for p in peaks if (np.abs(df.time_bjd - p) < 0.5).sum() > 10]
+        k = st.slider("Brightening number", 0, len(peaks) - 1, 0)
+        window = shown[np.abs(shown.time_bjd - peaks[k]) < 3]
+        fig = plotting.lightcurve(window, title=f"Brightening #{k}")
+        fig.add_vline(x=peaks[k] - plotting.BKJD0, line=dict(dash="dot", color=plotting.COLORS["flare"]),
+                      annotation_text="expected peak (t0 + n·P)")
+        st.plotly_chart(fig, width="stretch")
 
-    st.subheader("All brightenings folded in phase")
-    phase = stats.fold(shown.time_bjd.values, catalog.PERIOD, t0)
-    near = np.abs(phase) < 0.1
-    binned = stats.bin_phase(phase[near] * 5, shown.flux.values[near], 101)  # x5: zoom to |phase| < 0.1
-    fig = plotting.phase_plot(phase[near], shown.flux.values[near],
-                              binned=(binned[0] / 5, binned[1], binned[2]), title="Folded with period 41.805 d")
-    st.plotly_chart(fig, width="stretch")
+        st.subheader("All brightenings folded in phase")
+        phase = stats.fold(shown.time_bjd.values, catalog.PERIOD, t0)
+        near = np.abs(phase) < 0.1
+        binned = stats.bin_phase(phase[near] * 5, shown.flux.values[near], 101)  # x5: zoom to |phase| < 0.1
+        fig = plotting.phase_plot(phase[near], shown.flux.values[near],
+                                  binned=(binned[0] / 5, binned[1], binned[2]), title="Folded with period 41.805 d")
+        st.plotly_chart(lighten(fig), width="stretch")
 
 with tabs[1]:
-    show_result("period", "Period & amplitude")
+    if tabs[1].open:
+        show_result("period", "Period & amplitude")
 with tabs[2]:
-    show_result("profile", "Profile")
+    if tabs[2].open:
+        show_result("profile", "Profile")
 with tabs[3]:
-    show_result("tides", "Tidal oscillations")
+    if tabs[3].open:
+        show_result("tides", "Tidal oscillations")
 
 with tabs[4]:
-    results = {name: run_module(name)[0] for name in ("period", "profile", "tides")}
+    if tabs[4].open:
+        results = {name: run_module(name)[0] for name in ("period", "profile", "tides")}
 
-    def num(module, key):
-        res = results[module]
-        return res.numbers[key] if res is not None and key in res.numbers else (math.nan, "")
+        def num(module, key):
+            res = results[module]
+            return res.numbers[key] if res is not None and key in res.numbers else (math.nan, "")
 
-    p, pe = num("period", "period"), num("period", "period_err")
-    f1, f2 = num("tides", "f1"), num("tides", "f2")
-    hours = lambda f: fmt(24 / f[0], "h") if f[0] else "—"  # noqa: E731
-    rows = [
-        {"question": "Is there a period, and what is it?",
-         "answer": f"{fmt(*p)} ± {fmt(*pe)}; oscillations {hours(f1)} and {hours(f2)}",
-         "how we got it": "brightening times → t_n = t0 + n·P; periodogram of residuals"},
-        {"question": "How much does the brightness change?",
-         "answer": f"brightening {fmt(*num('period', 'amplitude'))}, beats {fmt(*num('tides', 'beat_amplitude'))}",
-         "how we got it": "maximum minus quiet level; envelope of the 90/91 oscillations"},
-        {"question": "What does the change look like, and why?",
-         "answer": (f"width {fmt(*num('profile', 'fwhm'))}, asymmetry {fmt(*num('profile', 'asymmetry'))}, "
-                   f"e = {fmt(*num('profile', 'e'))}, i = {I_RANGE[0]}–{I_RANGE[1]} deg (light curve only bounds it)"),
-         "how we got it": "mean phase profile + tidal model of Kumar et al. 1995"},
-    ]
-    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-    st.subheader("All catalog checks")
-    all_checks = [c for r in results.values() if r is not None for c in r.checks]
-    if all_checks:
-        st.dataframe(checks_table(all_checks), hide_index=True, width="stretch")
-    else:
-        st.info("No module has returned checks yet.")
+        p, pe = num("period", "period"), num("period", "period_err")
+        f1, f2 = num("tides", "f1"), num("tides", "f2")
+        hours = lambda f: fmt(24 / f[0], "h") if f[0] else "—"  # noqa: E731
+        rows = [
+            {"question": "Is there a period, and what is it?",
+             "answer": f"{fmt(*p)} ± {fmt(*pe)}; oscillations {hours(f1)} and {hours(f2)}",
+             "how we got it": "brightening times → t_n = t0 + n·P; periodogram of residuals"},
+            {"question": "How much does the brightness change?",
+             "answer": f"brightening {fmt(*num('period', 'amplitude'))}, beats {fmt(*num('tides', 'beat_amplitude'))}",
+             "how we got it": "maximum minus quiet level; envelope of the 90/91 oscillations"},
+            {"question": "What does the change look like, and why?",
+             "answer": (f"width {fmt(*num('profile', 'fwhm'))}, asymmetry {fmt(*num('profile', 'asymmetry'))}, "
+                       f"e = {fmt(*num('profile', 'e'))}, i = {I_RANGE[0]}–{I_RANGE[1]} deg (light curve only bounds it)"),
+             "how we got it": "mean phase profile + tidal model of Kumar et al. 1995"},
+        ]
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        st.subheader("All catalog checks")
+        all_checks = [c for r in results.values() if r is not None for c in r.checks]
+        if all_checks:
+            st.dataframe(checks_table(all_checks), hide_index=True, width="stretch")
+        else:
+            st.info("No module has returned checks yet.")
 
 with tabs[5]:
-    st.markdown("The methods of the KOI-54 tabs (period, profile, tides) on another Kepler star: is it a heartbeat "
-                "star too? Catalog values only where checked in the paper (Thompson et al. 2012, Table 1).")
-    OTHER = "Other star: type a name…"
-    c1, c2, c3 = st.columns([2, 2, 1])
-    choice = c1.selectbox("Star", list(explore.PRESETS) + [OTHER], key="explore_choice")
-    typed = c2.text_input("KOI-n, KIC n, TIC n or a star name", value="KOI-51", key="explore_typed",
-                          disabled=choice != OTHER)
-    pdcsap = c3.toggle("PDCSAP flux", key="explore_pdcsap",
-                       help="Default: raw SAP flux, cleaned by our own filters (as modules A, B, C). PDCSAP is "
-                            "NASA's corrected flux, for comparison.")
-    if st.button("Analyze", type="primary", key="explore_go"):
-        if choice in explore.PRESETS:
-            st.session_state["explore_run"] = (f"KIC {explore.PRESETS[choice]['kic']}", choice, pdcsap)
-        elif typed.strip():
-            name = explore_data.normalise_query(typed)
-            st.session_state["explore_run"] = (name, name, pdcsap)
-        else:
-            st.warning("Type a star name first.")
-    if "explore_run" in st.session_state:
-        show_explore(*st.session_state["explore_run"])
+    if tabs[5].open:
+        st.markdown("The methods of the KOI-54 tabs (period, profile, tides) on another Kepler star: is it a heartbeat "
+                    "star too? Catalog values only where checked in the paper (Thompson et al. 2012, Table 1).")
+        OTHER = "Other star: type a name…"
+        c1, c2, c3 = st.columns([2, 2, 1])
+        choice = c1.selectbox("Star", list(explore.PRESETS) + [OTHER], key="explore_choice")
+        typed = c2.text_input("KOI-n, KIC n, TIC n or a star name", value="KOI-51", key="explore_typed",
+                              disabled=choice != OTHER)
+        pdcsap = c3.toggle("PDCSAP flux", key="explore_pdcsap",
+                           help="Default: raw SAP flux, cleaned by our own filters (as modules A, B, C). PDCSAP is "
+                                "NASA's corrected flux, for comparison.")
+        if st.button("Analyze", type="primary", key="explore_go"):
+            if choice in explore.PRESETS:
+                st.session_state["explore_run"] = (f"KIC {explore.PRESETS[choice]['kic']}", choice, pdcsap)
+            elif typed.strip():
+                name = explore_data.normalise_query(typed)
+                st.session_state["explore_run"] = (name, name, pdcsap)
+            else:
+                st.warning("Type a star name first.")
+        if "explore_run" in st.session_state:
+            show_explore(*st.session_state["explore_run"])
