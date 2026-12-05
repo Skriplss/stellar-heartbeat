@@ -33,6 +33,17 @@ def _hours(phase, period):
     return phase * period * 24
 
 
+def light(fig):
+    """Every visitor's browser downloads all figures: send x and y as float32 instead of float64 (half the
+    size). float32 keeps 7 digits: 0.1 ppm of flux, 9 s of time over the 4 Kepler years."""
+    for tr in fig.data:
+        for axis in ("x", "y"):
+            values = getattr(tr, axis, None)
+            if values is not None and np.asarray(values).dtype.kind == "f":
+                setattr(tr, axis, np.asarray(values, dtype=np.float32))
+    return fig
+
+
 def _titles(fig, title, subtitle, height=None):
     """Short title, one grey line of explanation under it, legend on the right above the plot.
     separators: decimal comma and a space between thousands on the axes, as Slovak readers expect."""
@@ -48,6 +59,9 @@ def _titles(fig, title, subtitle, height=None):
 # Q0 (10 commissioning days) was taken in the same position as Q1. Colours: categorical slots 4-7 of the
 # core palette (1-3 already mean Kepler, TESS and flare), checked for colour-blind readers; labelled directly.
 ROLL_COLORS = ["#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]
+# Model curves are smooth: 401 points over |phase| < 0.1 give ~40 across the 21-h flare, plenty for the eye.
+MODEL_POINTS = 401
+LABEL_INK = "#222222"  # text on white label boxes: Streamlit's dark theme would paint it white on white
 
 
 def _roll(quarter):
@@ -70,24 +84,31 @@ def raw_lightcurve(raw):
     kep = raw[(raw.mission == "Kepler") & np.isfinite(raw.flux)]
     kep = kep.assign(x=kep.time_bjd - plotting.BKJD0, flux=kep.flux / np.median(kep.flux))
     fig = go.Figure()
+    shown = []
     for roll in range(4):
         part = kep[kep.segment.map(_roll) == roll].iloc[::4]         # every 4th point (~2 h): display only
         quarters = ", ".join(f"Q{q}" for q in sorted(part.segment.unique()))
         fig.add_trace(go.Scatter(x=part.x, y=part.flux, mode="markers", name=f"poloha CCD {roll + 1}: {quarters}",
                                  marker=dict(size=3, color=ROLL_COLORS[roll]),
                                  hovertemplate="%{x:.2f} d, %{y:.4f}<extra></extra>"))
+        shown.append(part.flux.values)
     for q, part in kep.groupby("segment"):
         fig.add_annotation(x=part.x.median(), y=part.flux.quantile(0.99), text=f"Q{q}", showarrow=False,
                            yshift=16, font=dict(size=11, color="#666666"))
     q8 = kep[kep.segment == 8]                                         # a flare in the middle, near level 1
     spike = q8.loc[q8.flux.idxmax()]
-    fig.add_annotation(x=spike.x, y=spike.flux, text="zjasnenie: +0,7 %", ax=0, ay=70, font=dict(size=12),
-                       bgcolor="white")
-    fig.update_layout(xaxis_title=TIME_LABEL, yaxis_title="Tok SAP / jeho celkový medián", margin=dict(b=120))
+    fig.add_annotation(x=spike.x, y=spike.flux, text="zjasnenie: +0,7 %", ax=0, ay=70,
+                       font=dict(size=12, color=LABEL_INK), bgcolor="white")
+    # Fixed range: plotly's autorange also makes room for the arrow and the Q labels and stretched the axis to
+    # 0.8-1.2, flattening the 0.7% flares. Extra room on top for the Q labels.
+    lo, hi = np.min(np.concatenate(shown)), np.max(np.concatenate(shown))
+    fig.update_layout(xaxis_title=TIME_LABEL, yaxis_title="Tok SAP / jeho celkový medián", margin=dict(b=120),
+                      yaxis_range=[lo - 0.1 * (hi - lo), hi + 0.25 * (hi - lo)])
     _titles(fig, "Surový tok SAP z Keplera, pred našimi filtrami",
             "Každý štvrťrok sa teleskop otočil o 90° a hviezda padla na iný CCD čip: úroveň skáče až o 4,5 %, "
             "každý 4. štvrťrok sa opakuje. Špičky sú zjasnenia (0,7 %).", height=560)
-    fig.update_layout(legend=dict(orientation="h", y=-0.22, x=0, xanchor="left", yanchor="top"))
+    fig.update_layout(legend=dict(orientation="h", y=-0.22, x=0, xanchor="left", yanchor="top",
+                                  itemsizing="constant"))          # legend dots larger than the 3-px markers
     return fig
 
 
@@ -98,7 +119,7 @@ def profile_with_model(kepler, centers, med, err, fit, shape, period, t0):
     phase = stats.fold(kepler.time_bjd.values, period, t0)
     ph, fl = _in_window(phase, kepler.flux.values)
     c, m, e = _in_window(centers, med, err)
-    grid = np.linspace(-WINDOW, WINDOW, 2001)
+    grid = np.linspace(-WINDOW, WINDOW, MODEL_POINTS)
     top = _no_webgl(plotting.phase_plot(ph, fl, binned=(c, m, e), model=(grid, model_curve(grid, fit, period))))
 
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.7, 0.3], vertical_spacing=0.04)
@@ -119,7 +140,7 @@ def profile_with_model(kepler, centers, med, err, fit, shape, period, t0):
                       annotation_text=label, annotation_position=where)
     fig.add_annotation(x=0.5 * (shape["half_left"] + shape["half_right"]), y=shape["base"] + shape["amplitude"] / 2,
                        text=f"FWHM = {sk(shape['fwhm'], '.1f')} h", showarrow=False, yshift=14, row=1, col=1,
-                       bgcolor="white")
+                       bgcolor="white", font=dict(color=LABEL_INK))
     ripple = 1 / 90                                  # one cycle of the 90th orbital harmonic, in phase
     fig.add_vrect(x0=0, x1=ripple, fillcolor=plotting.COLORS["flare"], opacity=0.15, line_width=0, row=2, col=1,
                   annotation_text=f"jedna slapová oscilácia, P/90 ≈ {_hours(ripple, period):.0f} h",
@@ -199,11 +220,8 @@ def kepler_vs_tess(centers, med, tess, period, t0):
                                  line=dict(width=1.5, color=plotting.COLORS[name])))
     n_tess = len(np.unique(np.round((tess.time_bjd - t0) / period)))
     fig.update_layout(xaxis_title=PHASE_LABEL, yaxis_title=FLUX_LABEL)
-    # CROWDSAP in the TESS FITS headers: 0.983-0.993 (neighbour stars give 1-2% of the light), Kepler 0.9995
     return _titles(fig, "Tá istá hviezda, dva teleskopy: Kepler (2009–13) a TESS (2019–24)",
-                   f"Úplných zjasnení z TESS je len {n_tess}, preto je jeho krivka hrubšia. Jeho vrchol je nižší:<br>"
-                   "susedné hviezdy vo veľkých pixeloch TESS pridávajú len 1–2 % svetla, to je málo; príčinou "
-                   "môže byť červenšie pásmo (neoverené).", height=540).update_layout(margin=dict(t=130))
+                   f"Úplných zjasnení z TESS je len {n_tess}, preto je jeho krivka hrubšia.", height=540)
 
 
 def _scaled(g):
@@ -212,6 +230,7 @@ def _scaled(g):
     return (g - edge) / np.max(np.abs(g - edge))
 
 
+SLIDER_DECIMALS = {"e": 3, "i": 1, "omega": 0}   # the fitted value, as shown on the slider: 0.818, 5.5°, 120°
 SLIDERS = {
     "e": ("excentricita e", "", [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95],
           "Ako pretiahnutie dráhy určuje šírku zjasnenia"),
@@ -232,9 +251,10 @@ def param_slider(centers, med, fit, period, name, values=None):
     """Interactive (task step 6): our profile and the model with one parameter moved by a slider, the others
     at their fitted values. Only the shape is compared: both are scaled so the peak is 1."""
     label, unit, default, title = SLIDERS[name]
-    values = sorted(set(default if values is None else values) | {round(float(fit[name]), 3)})
+    ours = round(float(fit[name]), SLIDER_DECIMALS[name])     # a step already at this value is reused
+    values = sorted(set(default if values is None else values) | {ours})
     c, data = _data_scaled(centers, med)
-    grid = np.linspace(-WINDOW, WINDOW, 1001)
+    grid = np.linspace(-WINDOW, WINDOW, MODEL_POINTS)
 
     fig = go.Figure(go.Scatter(x=c, y=data, mode="markers", name="KOI-54, Kepler",
                                marker=dict(size=4, color=plotting.COLORS["Kepler"])))
@@ -243,7 +263,7 @@ def param_slider(centers, med, fit, period, name, values=None):
         g = orbit.heartbeat_model(grid * period, period, p["tp"], p["e"], p["i"], p["omega"], 1.0, 0.0)
         fig.add_trace(go.Scatter(x=grid, y=_scaled(g), mode="lines", name=f"model, {label} = {sk(v, 'g')}{unit}",
                                  visible=False, line=dict(width=2, color=plotting.COLORS["flare"])))
-    active = values.index(round(float(fit[name]), 3))           # start at our fitted value
+    active = values.index(ours)                                 # start at our fitted value
     fig.data[1 + active].visible = True
     mark = " (katalóg)" if name == "i" else " (fit)"           # i is fixed at the catalog value, not fitted
     steps = [dict(method="update", label=sk(v, "g") + unit + (mark if k == active else ""),
@@ -266,7 +286,7 @@ def orientation_grid(e, period, centers, med, tp=0.0, inclinations=(5.5, 30, 60,
     fig = make_subplots(rows=len(inclinations), cols=len(omegas), shared_xaxes=True, shared_yaxes=True,
                         subplot_titles=titles, x_title="Orbitálna fáza (0 = periastrum)", y_title=SHAPE_LABEL,
                         vertical_spacing=0.06)
-    grid = np.linspace(-WINDOW, WINDOW, 801)
+    grid = np.linspace(-WINDOW, WINDOW, MODEL_POINTS)
     for r, i in enumerate(inclinations, start=1):
         for col, w in enumerate(omegas, start=1):
             g = orbit.heartbeat_model(grid * period, period, 0.0, e, i, w, 1.0, 0.0)
@@ -298,8 +318,8 @@ def orbit_sketch(e, a, r_star_mean, radii):
     fig.add_annotation(x=0, y=0, text="hviezda 1", showarrow=False, yshift=-22)
     fig.add_annotation(x=rp, y=0, text=f"<b>periastrum</b><br>{sk(rp, '.1f')} R☉ ≈ "
                                        f"{sk(rp / r_star_mean, '.1f')} polomeru hviezdy",
-                       ax=20, ay=80, xanchor="left", align="left", bgcolor="white")
-    fig.add_annotation(x=-ra, y=0, text=f"<b>apoastrum</b><br>{ra:.0f} R☉", ax=60, ay=-60, bgcolor="white")
+                       ax=20, ay=80, xanchor="left", align="left", bgcolor="white", font=dict(color=LABEL_INK))
+    fig.add_annotation(x=-ra, y=0, text=f"<b>apoastrum</b><br>{ra:.0f} R☉", ax=60, ay=-60, bgcolor="white", font=dict(color=LABEL_INK))
     pad = 12
     fig.update_xaxes(title_text="x (R☉, polomery Slnka)", range=[-ra - pad, rp + 6 * pad], constrain="domain")
     fig.update_yaxes(title_text="y (R☉, polomery Slnka)", scaleanchor="x", scaleratio=1)
