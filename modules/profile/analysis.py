@@ -289,10 +289,11 @@ def _analyze(raw, ephemeris):
               "hladký model (→ výsledok)": model_shape, "model, priemer za 11 h": smooth_model}
     table = figures.numbers_table(shapes, fit, free, e_err, e_boot, e_sys, RIPPLE_SYS, rp, rp_err)
     figs = [
-        figures.raw_lightcurve(raw),
+        figures.raw_lightcurve(raw, period, t0),
         report,
         figures.profile_with_model(orbit_lc, oc, om, oe, fit, model_shape, period, t0,
-                                   n_fit=len(np.unique(np.round((kepler.time_bjd - t0) / period)))),
+                                   n_fit=len(np.unique(np.round((kepler.time_bjd - t0) / period))),
+                                   data_amp=shape["amplitude"]),
         table,
         figures.chi2_valley(SCAN_E, chi2_fixed, chi2_free, fit["e"], e_err, catalog.ECC, catalog.INCL),
         figures.kepler_vs_tess(oc, om, orbit_tess, period, t0),

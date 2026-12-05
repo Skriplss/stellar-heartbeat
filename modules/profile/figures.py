@@ -107,19 +107,35 @@ def _roll(quarter):
     return 0 if quarter == 0 else (quarter - 1) % 4
 
 
-def raw_lightcurve(raw):
+# The browser draws every point as its own SVG element: point clouds are thinned for display only (the analysis
+# uses every point). Raw curve: every 3rd point (1.5 h) within ±1.25 d of a flare, so the 21-h peak keeps its
+# height; every 32nd (16 h) in the quiet parts, where the level changes slowly: ~3 300 points instead of 16 000
+# (in Chrome 350 -> ~100 ms). Profile: every 20th point as the grey haze, ~3 200; its median line uses all.
+THIN_FLARE, THIN_QUIET, THIN_PROFILE = 3, 32, 20
+
+
+def _thin(df, period, t0):
+    """Display subset of a light curve: dense near the flares, sparse between them."""
+    near = np.abs(stats.fold(df.time_bjd.values, period, t0)) < 0.03
+    k = np.arange(len(df))
+    return df[np.where(near, k % THIN_FLARE == 0, k % THIN_QUIET == 0)]
+
+
+def raw_lightcurve(raw, period, t0):
     """Before the filters: raw Kepler SAP flux, each quarter at its own level (different CCD), with drifts."""
     kep = raw[(raw.mission == "Kepler") & np.isfinite(raw.flux)]
     kep = kep.assign(x=kep.time_bjd - plotting.BKJD0, flux=kep.flux / np.median(kep.flux))
     fig = go.Figure()
     shown = []
     for roll in range(4):
-        part = kep[kep.segment.map(_roll) == roll].iloc[::4]         # every 4th point (~2 h): display only
+        part = _thin(kep[kep.segment.map(_roll) == roll], period, t0)
         quarters = ", ".join(f"Q{q}" for q in sorted(part.segment.unique()))
         fig.add_trace(go.Scatter(x=part.x, y=part.flux, mode="markers", name=f"poloha CCD {roll + 1}: {quarters}",
                                  marker=dict(size=3, color=ROLL_COLORS[roll]),
                                  hovertemplate="%{x:.2f} d, %{y:.4f}<extra></extra>"))
         shown.append(part.flux.values)
+    level = kep.groupby("segment").flux.median()
+    jump = level.diff().abs().max()                       # largest step between neighbouring quarters
     for q, part in kep.groupby("segment"):
         fig.add_annotation(x=part.x.median(), y=part.flux.quantile(0.99), text=f"Q{q}", showarrow=False,
                            yshift=16, font=dict(size=11, color=MUTED))
@@ -133,7 +149,8 @@ def raw_lightcurve(raw):
     fig.update_layout(xaxis_title=TIME_LABEL, yaxis_title="Tok SAP / jeho celkový medián", margin=dict(b=120),
                       yaxis_range=[lo - 0.1 * (hi - lo), hi + 0.25 * (hi - lo)])
     _titles(fig, "Surový tok SAP z Keplera, pred našimi filtrami",
-            "Každý štvrťrok sa teleskop otočil o 90° a hviezda padla na iný CCD čip: úroveň skáče až o 4,5 %, "
+            "Každý štvrťrok sa teleskop otočil o 90° a hviezda padla na iný CCD čip: úroveň skáče až o "
+            f"{sk(100 * jump, '.1f')} %, "
             "každý 4. štvrťrok sa opakuje. Špičky sú zjasnenia (0,7 %).", height=560)
     fig.update_layout(legend=dict(orientation="h", y=-0.22, x=0, xanchor="left", yanchor="top",
                                   itemsizing="constant"))          # legend dots larger than the 3-px markers
@@ -151,14 +168,15 @@ def _bracket(fig, x0, x1, y, label, side):
                        bgcolor=LABEL_BG, font=dict(size=13, color=LABEL_INK))
 
 
-def profile_with_model(points, centers, med, err, fit, shape, period, t0, n_fit):
-    """The whole orbit: Kepler points folded (every 6th, ~11 000: light for the browser), the mean profile as a
+def profile_with_model(points, centers, med, err, fit, shape, period, t0, n_fit, data_amp):
+    """The whole orbit: Kepler points folded (every 20th, ~3 200: light for the browser), the mean profile as a
     line, the fitted model; the flare widths of the smooth model as brackets (shape = its shape_numbers: the
     ripple moves the crossings of the raw profile). No residual panel (the user dropped it): the tidal ripple the
     model leaves out is seen on the profile line itself. points, centers, med, err: the whole-orbit data
-    (filters.whole_orbit); n_fit: complete flares in the fit."""
+    (filters.whole_orbit); n_fit: complete flares in the fit; data_amp: flare height of the data, as in the
+    explain and the numbers table, written at the peak of the blue line (the model peaks 0.01 % higher)."""
     phase = stats.fold(points.time_bjd.values, period, t0)
-    ph, fl = _in_window(phase[::6], points.flux.values[::6])
+    ph, fl = _in_window(phase[::THIN_PROFILE], points.flux.values[::THIN_PROFILE])
     c, m, _e = _in_window(centers, med, err)
     grid = _model_grid()
     shift = _relevel(lambda x: model_curve(x, fit, period), grid, c, m)
@@ -167,7 +185,7 @@ def profile_with_model(points, centers, med, err, fit, shape, period, t0, n_fit)
         return model_curve(x, fit, period) + shift
 
     fig = go.Figure([
-        go.Scatter(x=ph, y=fl, mode="markers", name="merania (každé 6.)", hoverinfo="skip",
+        go.Scatter(x=ph, y=fl, mode="markers", name=f"merania (každé {THIN_PROFILE}.)", hoverinfo="skip",
                    marker=dict(size=2, color=plotting.COLORS["points"], opacity=0.3)),
         go.Scatter(x=c, y=m, mode="lines", name=f"medián, {len(c)} intervalov na obeh",
                    line=dict(width=1.5, color=plotting.COLORS["Kepler"])),
@@ -175,7 +193,8 @@ def profile_with_model(points, centers, med, err, fit, shape, period, t0, n_fit)
                    line=dict(width=2.5, color=plotting.COLORS["flare"])),
     ])
     base, amp = shape["base"] + shift, shape["amplitude"]
-    fig.add_annotation(x=shape["peak_phase"], y=base + amp, text=f"<b>vrchol</b>: +{sk(100 * amp, '.2f')} %",
+    top = np.nanargmax(m)
+    fig.add_annotation(x=c[top], y=m[top], text=f"<b>vrchol</b>: +{sk(100 * data_amp, '.2f')} %",
                        ax=70, ay=-5, xanchor="left", arrowcolor=INK, bgcolor=LABEL_BG,
                        font=dict(size=13, color=LABEL_INK))
     _bracket(fig, shape["half_left"], shape["half_right"], base + amp / 2,
