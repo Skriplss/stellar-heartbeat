@@ -53,6 +53,12 @@ MAX_MODES = 150          # safety limit on the loop. With SAP (lower noise) it I
                          # mode above S/N ~5 is found: the S/N >= 7 and >= 15 counts do not depend on it.
 I_FIXED = catalog.INCL   # deg; the brightening fit here is only for subtraction, B does the full one
 OMEGA_FIXED = 0.0        # deg; enters via 3 sin^2(5.5 deg) ~ 0.03, i.e. < 3% of the peak
+PERIOD_ERR = 0.0003      # d, error of the catalog period (Welsh et al. 2011, Table 2: 41.8050 +- 0.0003 d)
+# Classification of the non-harmonic modes (step 4b)
+NEAR_N = 0.3             # a non-harmonic this close (in n) to a much stronger harmonic is suspect...
+AMP_RATIO = 5.0          # ... "much stronger" = more than 5 times its amplitude
+KEPLER_YEAR = 372.5      # d, Kepler's own orbit around the Sun: a peak gets yearly side peaks at +-1/372.5 1/d
+PAIR_SIGMA = 3.0         # a coupled pair: n_i + n_j equals the parent harmonic within 3 combined sigma
 
 
 # ---------------------------------------------------------------- 0. data
@@ -207,8 +213,118 @@ def find_modes(time, y, period):
     modes["n"] = modes.f / f_orb
     modes["n_off"] = modes.n - modes.n.round()
     modes["harmonic"] = np.abs(modes.n_off) < 1 / (T * f_orb)    # closer to an integer than resolvable
+
+    # Frequency error of each mode (Montgomery & O'Donoghue 1999):
+    #   sigma_f = sqrt(6) * sigma_res / (pi * sqrt(N) * A * T)
+    # sigma_res = noise of one point after removing all modes, N = number of points, A = amplitude,
+    # T = data span. Stronger mode, more points, longer data -> sharper frequency.
+    sigma_res = stats.mad_sigma(left)
+    modes["sigma_f"] = np.sqrt(6) * sigma_res / (np.pi * np.sqrt(time.size) * modes.amp * T)
+    modes["sigma_n"] = modes.sigma_f / f_orb                     # the same error in harmonics
     modes = modes.sort_values("amp", ascending=False).reset_index(drop=True)
     return modes, time, y, t_mid
+
+
+# ---------------------------------------------------------------- 4b. what are the non-harmonic modes?
+def found_in_halves(time, y, t_mid, modes, idx):
+    """Is each mode in idx found again, on its own, in the first and in the second half of the data?
+
+    In each half: all modes fitted at their known frequencies (amplitudes only: a linear fit), removed,
+    then one mode at a time is put back and we look for the highest peak within +-3/T_half of it.
+    Found = that peak is within 1/T_half (the resolution of half the data) and has S/N >= 4.
+    A real oscillation is in both halves; a side peak of the window or a fitting leftover often is not.
+    Returns {mode: [found in half 1, found in half 2]}."""
+    t_cut = time.min() + (time.max() - time.min()) / 2
+    found = {i: [] for i in idx}
+    for half in (time < t_cut, time >= t_cut):
+        t, yy = time[half], y[half]
+        T_half = t.max() - t.min()
+        # all modes at once, frequencies fixed: y = c + sum a_k sin x_k + b_k cos x_k is linear in a, b, c
+        x = 2 * np.pi * np.outer(t - t_mid, modes.f.values)
+        A = np.column_stack([np.ones_like(t), np.sin(x), np.cos(x)])
+        coef, *_ = np.linalg.lstsq(A, yy, rcond=None)
+        left = yy - A @ coef
+        freq, amp = amplitude_spectrum(t, left)
+        noise = noise_curve(freq, amp)                     # noise of this half, as for the final S/N
+        K = len(modes)
+        for i in idx:
+            own = coef[1 + i] * np.sin(x[:, i]) + coef[1 + K + i] * np.cos(x[:, i])   # mode i put back
+            f = modes.f[i]
+            fl, al = amplitude_spectrum(t, left + own, f - 3 / T_half, f + 3 / T_half)
+            p = np.argmax(al)
+            found[i].append(bool(abs(fl[p] - f) < 1 / T_half and al[p] / np.interp(fl[p], freq, noise) >= SN_STOP))
+    return found
+
+
+def classify(modes, time, y, t_mid, period):
+    """Adds columns "type" and "note" to the mode table. Types:
+      harmonic          |n - round(n)| < 1 / (T f_orb), the test of step 4 (not changed here)
+      possible artifact a non-harmonic within NEAR_N of a harmonic more than AMP_RATIO times stronger,
+                        AND either missing in one half of the data or at a yearly alias of that harmonic
+      coupled pair      two non-harmonics whose n add up to a harmonic mode we found (n_i + n_j = n_parent
+                        within PAIR_SIGMA combined sigma), and that parent is stronger than both of them (it feeds
+                        them; a parent of ~1 ppm next to daughters of 15 ppm is a chance coincidence of numbers):
+                        three-mode coupling, the tidal parent mode feeds two
+                        daughters (Burkart et al. 2012, arXiv:1108.3822; O'Leary & Burkart 2014, arXiv:1308.0016)
+      free mode         the other non-harmonics
+    The sum is compared with the MEASURED parent (e.g. 91.0013), not with the integer 91: the daughters are
+    fed by the parent mode, and the integer is off by the error of the catalog period."""
+    f_orb = 1 / period
+    dn = 1 / ((time.max() - time.min()) * f_orb)            # resolution in harmonics
+    dn_year = period / KEPLER_YEAR                           # yearly alias in harmonics, ~0.11
+    types = np.where(modes.harmonic, "harmonic", "").astype(object)
+    notes = np.array([""] * len(modes), dtype=object)
+    non = list(np.flatnonzero(~modes.harmonic.values))
+    halves = found_in_halves(time, y, t_mid, modes, non)
+
+    # b) possible artifacts: near a much stronger harmonic AND (unstable in time OR a yearly alias of it)
+    for i in non:
+        near = modes[modes.harmonic & (np.abs(modes.n - modes.n[i]) < NEAR_N)
+                     & (modes.amp > AMP_RATIO * modes.amp[i])]
+        if near.empty:
+            continue
+        j = near.amp.idxmax()
+        gap = abs(modes.n[i] - modes.n[j])
+        alias = any(abs(gap - m * dn_year) < dn for m in (1, 2))
+        stable = all(halves[i])
+        where = f"{gap:.3f} from the {ordinal(modes.n[j])} (×{modes.amp[j] / modes.amp[i]:.0f} stronger)"
+        if alias or not stable:
+            types[i] = "possible artifact"
+            reasons = (["yearly alias"] if alias else []) + ([] if stable else ["missing in one half of the data"])
+            notes[i] = f"{where}: " + ", ".join(reasons)
+        else:
+            notes[i] = f"{where}, but found in both halves and not a yearly alias"
+
+    # a) coupled pairs among the remaining non-harmonics: every candidate pair, best (smallest z) first
+    rest = [i for i in non if types[i] == ""]
+    parents = modes[modes.harmonic]
+    candidates = []
+    for a in range(len(rest)):
+        for b in range(a + 1, len(rest)):
+            i, j = rest[a], rest[b]
+            s = modes.n[i] + modes.n[j]
+            # the parent: a harmonic found at that sum, stronger than both daughters
+            p = parents[(parents.n.round() == round(s)) & (parents.amp > max(modes.amp[i], modes.amp[j]))]
+            if p.empty:
+                continue
+            k = p.amp.idxmax()
+            z = abs(s - modes.n[k]) / np.sqrt(modes.sigma_n[i] ** 2 + modes.sigma_n[j] ** 2 + modes.sigma_n[k] ** 2)
+            if z < PAIR_SIGMA:
+                candidates.append((z, i, j, k))
+    for z, i, j, k in sorted(candidates):
+        if types[i] == "" and types[j] == "":                # each mode in one pair only
+            for me, other in ((i, j), (j, i)):
+                types[me] = "coupled pair"
+                notes[me] = (f"+ {modes.n[other]:.3f} = {modes.n[me] + modes.n[other]:.4f} ≈ {ordinal(modes.n[k])} "
+                             f"harmonic ({modes.n[k]:.4f}), {z:.1f} sigma")
+
+    # c) the rest
+    for i in non:
+        if types[i] == "":
+            types[i] = "free mode"
+    modes = modes.copy()
+    modes["type"], modes["note"] = types, notes
+    return modes
 
 
 # ---------------------------------------------------------------- figures
@@ -241,26 +357,56 @@ def figure_spectrum(time, y, f_orb):
     return fig
 
 
+def _pm(value, err):
+    """'91.001270 ± 0.000009': the value rounded to the first significant digit of its error."""
+    decimals = max(0, -int(np.floor(np.log10(err))))
+    return f"{value:.{decimals}f} ± {err:.{decimals}f}"
+
+
 def mode_table(modes):
+    """Figure 2: the modes above n = N_MIN. Frequencies as text with a fixed :.5f (2.17680, not 2.1768)."""
     clean = modes[modes.n >= N_MIN]
     return pd.DataFrame({
-        "f (1/d)": clean.f.round(5),
-        "n = f / f_orb": clean.n.round(3),
-        "n − nearest integer": clean.n_off.round(3),
+        "f (1/d)": [f"{f:.5f}" for f in clean.f],
+        "sigma_f (1/d)": [f"{s:.1e}" for s in clean.sigma_f],
+        "n = f / f_orb": [f"{n:.4f}" for n in clean.n],
+        "sigma_n": [f"{s:.1e}" for s in clean.sigma_n],
+        "n − nearest integer": [f"{o:+.4f}" for o in clean.n_off],
         "period (h)": (24 / clean.f).round(2),
         "amplitude (ppm)": (clean.amp * 1e6).round(1),
         "S/N": clean.sn.round(1),
-        "exact harmonic": np.where(clean.harmonic, "yes", "no"),
+        "type": clean.type,
+        "partner / note": clean.note,
     }).reset_index(drop=True).rename(index=lambda k: k + 1)
+
+
+def main_pair_table(m1, m2, period):
+    """f1 and f2 with their errors, and how far each n is from an integer in units of its error.
+    Two columns: with the frequency error only (Montgomery & O'Donoghue), and adding the error of the
+    catalog period (n = f P, so sigma_n from P = n sigma_P / P, ~0.0007 at n = 90: it dominates)."""
+    rows = []
+    for name, m in (("f1", m1), ("f2", m2)):
+        off = m.n - round(m.n)
+        sigma_with_p = np.hypot(m.sigma_n, m.n * PERIOD_ERR / period)
+        rows.append({"mode": f"{name}, {ordinal(m.n)} harmonic", "f (1/d)": f"{m.f:.5f}",
+                     "n = f / f_orb": _pm(m.n, m.sigma_n), "n − round(n)": f"{off:+.5f}",
+                     "off by (sigma_n, frequency only)": round(abs(off) / m.sigma_n, 1),
+                     f"off by (sigma, with period ±{PERIOD_ERR} d)": round(abs(off) / sigma_with_p, 1)})
+    return pd.DataFrame(rows)
+
+
+def _three_orbits(time, tp, period):
+    """The stretch of 3 orbits with the most data, starting a quarter orbit before a periastron."""
+    k0 = np.ceil((time.min() - tp) / period)
+    starts = tp + (k0 + np.arange(max(int((time.max() - time.min()) / period) - 3, 1))) * period
+    counts = [np.sum((time >= s) & (time < s + 3 * period)) for s in starts]
+    t_a = starts[int(np.argmax(counts))] - 0.25 * period
+    return t_a, t_a + 3 * period
 
 
 def figure_beats(time, y_two, m1, m2, t_mid, period, tp, loud_times):
     """Three orbits: data with all other modes removed, the two-mode model, its envelope."""
-    k0 = np.ceil((time.min() - tp) / period)
-    starts = tp + (k0 + np.arange(max(int((time.max() - time.min()) / period) - 3, 1))) * period
-    counts = [np.sum((time >= s) & (time < s + 3 * period)) for s in starts]
-    t_a = starts[int(np.argmax(counts))] - 0.25 * period      # a quarter orbit before a periastron
-    t_b = t_a + 3 * period
+    t_a, t_b = _three_orbits(time, tp, period)
     sel = (time >= t_a) & (time < t_b)
 
     grid = np.linspace(t_a, t_b, 8000)            # ~30 points per 11-h oscillation: smooth enough
@@ -283,29 +429,68 @@ def figure_beats(time, y_two, m1, m2, t_mid, period, tp, loud_times):
     for k in range(int(np.ceil((t_a - tp) / period)), int((t_b - tp) / period) + 1):
         fig.add_vline(x=tp + k * period - plotting.BKJD0, line=dict(dash="dot", width=1.5, color="#888888"),
                       annotation_text="periastron (brightening)", annotation_position="top left")
-    for tl in loud_times[(loud_times >= t_a) & (loud_times < t_b)]:
-        fig.add_annotation(x=tl - plotting.BKJD0, y=(m1.amp + m2.amp) * 1e6, text="loudest", ay=-25)
+    # "loudest" as markers ON the envelope (a text label there collided with the periastron labels)
+    loud = loud_times[(loud_times >= t_a) & (loud_times < t_b)]
+    fig.add_trace(go.Scatter(x=loud - plotting.BKJD0, y=np.full(loud.size, (m1.amp + m2.amp) * 1e6),
+                             mode="markers", name="loudest: the two waves in step",
+                             marker=dict(symbol="triangle-down", size=12, color=plotting.COLORS["flare"])))
     fig.update_yaxes(title="Flux minus brightening and other modes (ppm)")
     fig.update_xaxes(range=[t_a - plotting.BKJD0, t_b - plotting.BKJD0])
     return fig
 
 
-def figure_tess(kepler_t, kepler_y, tess_t, tess_y, sector, f_orb):
-    """Kepler and one TESS sector around harmonics 90/91, on one axis."""
+def figure_zoom(time, y_two, m1, m2, t_mid, period, tp, loud_times, width=2.5):
+    """A zoom of `width` days around the loudest moment (with the most data) of the beat figure:
+    single 11-hour waves are visible, with the 90 + 91 model over the points."""
+    t_a, t_b = _three_orbits(time, tp, period)
+    loud = loud_times[(loud_times >= t_a) & (loud_times < t_b)]
+    centres = loud if loud.size else np.array([(t_a + t_b) / 2])
+    counts = [np.sum(np.abs(time - c) < width / 2) for c in centres]
+    c = centres[int(np.argmax(counts))]
+    sel = np.abs(time - c) < width / 2
+    fig = plotting.lightcurve(pd.DataFrame({"time_bjd": time[sel], "flux": y_two[sel] * 1e6, "mission": "Kepler"}),
+                              title=f"Zoom: {width:g} days at the loudest beat, single waves of "
+                                    f"{24 / m1.f:.1f} and {24 / m2.f:.1f} h")
+    _no_webgl(fig)
+    grid = np.linspace(c - width / 2, c + width / 2, 600)          # ~100 points per wave
+    two = sinusoids(grid, t_mid, 0.0, [m1.f, m2.f], [m1.a, m2.a], [m1.b, m2.b])
+    _add_line(fig, grid - plotting.BKJD0, two * 1e6, "90th + 91st harmonic (model)", plotting.COLORS["model"])
+    fig.update_yaxes(title="Flux minus brightening and other modes (ppm)")
+    return fig
+
+
+def figure_tess(kepler_t, kepler_y, tess_sets, period):
+    """Kepler and TESS around harmonics 90/91, on one axis. tess_sets = [(label, time, flux), ...].
+    Each spectrum has its own grid step 1/(10 T) (core.stats.lomb_scargle, oversample=10), so the short
+    TESS spectra are as smooth as Kepler's. The resolution dn = P / T (in harmonics) is written on the plot."""
+    f_orb = 1 / period
     fmin, fmax = 86 * f_orb, 95 * f_orb
     fk, ak = amplitude_spectrum(kepler_t, kepler_y, fmin, fmax)
-    ft, at = amplitude_spectrum(tess_t, tess_y, fmin, fmax)
-    T = tess_t.max() - tess_t.min()
+    T_k = kepler_t.max() - kepler_t.min()
     fig = plotting.periodogram(fk, ak * 1e6, harmonics=[90, 91], f_orb=f_orb, in_harmonics=True,
-                               title=f"Kepler (4 years) resolves 90 and 91; one TESS sector ({T:.0f} d) does not")
-    fig.data[0].name = "Kepler, 4 years"
-    _add_line(fig, ft / f_orb, at * 1e6, f"TESS sector {sector}, {T:.0f} d", plotting.COLORS["TESS"])
+                               title="Kepler (4 years) resolves the 90th and 91st; one TESS sector does not")
+    fig.data[0].name = f"Kepler, {T_k / 365.25:.0f} years"
+    lines = [f"resolution Δn = P/T: Kepler {period / T_k:.2f}"]
+    colours = [plotting.COLORS["TESS"], plotting.COLORS["flare"]]
+    for (label, t, y), colour in zip(tess_sets, colours):
+        ft, at = amplitude_spectrum(t, y, fmin, fmax)
+        T = t.max() - t.min()
+        _add_line(fig, ft / f_orb, at * 1e6, f"{label} (~{T:.0f} d)", colour)
+        lines.append(f"{label} {period / T:.1f}")
+    # the resolution, written on the plot: two peaks closer than dn merge into one
+    fig.add_annotation(xref="paper", yref="paper", x=0.01, y=0.98, xanchor="left", yanchor="top",
+                       showarrow=False, align="left", text="<br>".join(lines), bgcolor="rgba(255,255,255,0.8)")
     fig.update_layout(showlegend=True)
     fig.update_yaxes(title="Amplitude (ppm)")
     return fig
 
 
 # ---------------------------------------------------------------- the module
+def _count(k):
+    """'1 is' / '13 are': the verb agrees with the number (explain is read aloud)."""
+    return f"{k} {'is' if k == 1 else 'are'}"
+
+
 def ordinal(x):
     """90 -> '90th', 91 -> '91st' (for the explain text)."""
     n = int(round(x))
@@ -347,7 +532,9 @@ def save_snapshot(res, path=SNAPSHOT):
 def load_snapshot(path=SNAPSHOT):
     """JSON -> Result, the same object analyze() computes."""
     d = json.loads(Path(path).read_text())
-    figures = [pd.read_json(io.StringIO(f["table"]), orient="split") if "table" in f else pio.from_json(f["plotly"])
+    # dtype=False: keep text columns as text ("2.17680" must not become the number 2.1768)
+    figures = [pd.read_json(io.StringIO(f["table"]), orient="split", dtype=False) if "table" in f
+               else pio.from_json(f["plotly"])
                for f in d["figures"]]
     return Result(module="tides", figures=figures, numbers={k: (v, u) for k, (v, u) in d["numbers"].items()},
                   checks=[Check(**c) for c in d["checks"]], explain=d["explain"])
@@ -377,8 +564,9 @@ def compute(lc=None, ephemeris=None) -> Result:
     time, flux = kepler.time_bjd.values, kepler.flux.values
     e_fit, tp, resid = fit_brightening(time, flux, period, t0)
 
-    # 2-4. modes
+    # 2-4. modes, their frequency errors, and what the non-harmonic ones are
     modes, time, resid, t_mid = find_modes(time, resid, period)
+    modes = classify(modes, time, resid, t_mid, period)
     T = time.max() - time.min()
     clean = modes[modes.n >= N_MIN]
     strong = clean[clean.sn >= SN_STRONG]
@@ -404,23 +592,29 @@ def compute(lc=None, ephemeris=None) -> Result:
     t_loud = t_mid - (np.arctan2(m2.b, m2.a) - np.arctan2(m1.b, m1.a)) / (2 * np.pi * df_beat)
     loud_times = t_loud + np.arange(-100, 101) / df_beat
     loud_times = loud_times[(loud_times > time.min()) & (loud_times < time.max())]
-    loud_phase = float(np.mean(stats.fold(loud_times, period, tp)))
 
-    figures = [figure_spectrum(time, resid, f_orb), mode_table(modes),
-               figure_beats(time, y_two, m1, m2, t_mid, period, tp, loud_times)]
+    figures = [figure_spectrum(time, resid, f_orb), mode_table(modes), main_pair_table(m1, m2, period),
+               figure_beats(time, y_two, m1, m2, t_mid, period, tp, loud_times),
+               figure_zoom(time, y_two, m1, m2, t_mid, period, tp, loud_times)]
 
-    # 6. one TESS sector (the one with the most points)
+    # 6. TESS: the sector with the most points and, if there, it together with the next one (~54 d)
     tess = lc[lc.mission == "TESS"]
     tess_note = ""
     if len(tess):
         tess = data.detrend(tess, period, t0)
         sector = int(tess.segment.value_counts().idxmax())
-        one = tess[tess.segment == sector]
-        tess_y = remove_brightening_same_orbit(one.time_bjd.values, one.flux.values, period, tp, e_fit)
-        figures.append(figure_tess(time, resid, one.time_bjd.values, tess_y, sector, f_orb))
-        tess_note = (f" One TESS sector lasts only {one.time_bjd.max() - one.time_bjd.min():.0f} days, "
-                     f"shorter than one orbit, so there the two merge into a single peak: "
-                     f"the discovery needed Kepler's years of observing.")
+        tess_sets = []
+        for sectors, label in (([sector], f"TESS sector {sector}"),
+                               ([sector, sector + 1], f"TESS sectors {sector}+{sector + 1}")):
+            part = tess[tess.segment.isin(sectors)]
+            if part.segment.nunique() == len(sectors):       # the next sector may not exist
+                t_s = part.time_bjd.values
+                tess_sets.append((label, t_s, remove_brightening_same_orbit(t_s, part.flux.values,
+                                                                            period, tp, e_fit)))
+        figures.append(figure_tess(time, resid, tess_sets, period))
+        T_one = tess_sets[0][1].max() - tess_sets[0][1].min()
+        tess_note = (f" One TESS sector lasts only {T_one:.0f} days, less than one orbit, so it cannot "
+                     f"separate the two: that needed Kepler's {T / 365.25:.0f} years.")
 
     numbers = {
         "f1": (float(m1.f), "1/d"),
@@ -429,8 +623,8 @@ def compute(lc=None, ephemeris=None) -> Result:
         "f2_harmonic": (float(m2.n), "× f_orb"),
         "beat_period": (float(beat_period), "d"),
         "beat_amplitude": (float(beat_amplitude), "fraction"),
-        "n_modes": (int(len(strong)), f"modes with S/N ≥ {SN_STRONG:g}, n ≥ {N_MIN}"),
-        "n_harmonic": (int(strong.harmonic.sum()), "of them exact harmonics"),
+        "n_modes": (int(len(strong)), "modes"),        # S/N >= 7 and n >= 30: said in explain and checks
+        "n_harmonic": (int(strong.harmonic.sum()), "modes"),
     }
 
     src = catalog.SOURCE
@@ -444,21 +638,24 @@ def compute(lc=None, ephemeris=None) -> Result:
               "orbital period of the ephemeris", 0.01),
     ]
 
-    # 5 sentences (CLAUDE.md: 3-5, read aloud, every number with its unit). Warnings only if something is off.
+    # explain: 5 short sentences (CLAUDE.md: 3-5), every number from a variable, with its unit
+    kinds = strong[~strong.harmonic].type.value_counts()
+    beat_diff = beat_period / period - 1                 # signed: < 0 means shorter than the orbit
     explain = (
-        f"Between brightenings the tide of each close pass sets the two stars ringing like struck bells: "
-        f"we found {len(strong)} oscillations (signal at least {SN_STRONG:g} times the noise), and "
-        f"{int(strong.harmonic.sum())} of them make exactly a whole number of swings per orbit. "
-        f"Counted the way the catalog did with its {T_WELSH:.0f} days of data, that is {len(as_welsh)} "
-        f"(catalog about 30); the rest were too weak to see then. "
-        f"The two strongest, with periods of {24 / m1.f:.1f} and {24 / m2.f:.1f} hours, are exactly the "
-        f"{ordinal(m1.n)} and {ordinal(m2.n)} multiples of the orbital frequency: {m1.f:.5f} and {m2.f:.5f} "
-        f"cycles per day (catalog {catalog.F1} and {catalog.F2}), {m1.amp * 1e6:.0f} and "
-        f"{m2.amp * 1e6:.0f} ppm (parts per million of the brightness). "
-        f"Together they beat (drift in and out of step) every {beat_period:.2f} days, the orbital period "
-        f"within {abs(beat_period / period - 1):.1%}, with a full swing of {beat_amplitude:.2%} "
-        f"(catalog about {catalog.BEAT_AMP:.1%}), loudest {abs(loud_phase) * period:.1f} days "
-        f"{'before' if loud_phase < 0 else 'after'} closest approach."
+        f"Between brightenings the tide of each close pass makes the stars ring like struck bells: we found "
+        f"{len(strong)} oscillations (at least {SN_STRONG:g} times the noise), {int(strong.harmonic.sum())} of "
+        f"them at exact whole multiples of the orbital frequency. "
+        f"The two strongest are the {ordinal(m1.n)} and {ordinal(m2.n)} multiples, with periods of "
+        f"{24 / m1.f:.1f} and {24 / m2.f:.1f} hours: {m1.f:.5f} and {m2.f:.5f} cycles per day (catalog "
+        f"{catalog.F1:.5f} and {catalog.F2:.5f}), {m1.amp * 1e6:.0f} and {m2.amp * 1e6:.0f} ppm (parts per "
+        f"million of the brightness). "
+        f"Together they beat (drift in and out of step) once every {beat_period:.2f} days, "
+        f"{abs(beat_diff):.2%} {'shorter' if beat_diff < 0 else 'longer'} than the {period:.3f}-day orbit, "
+        f"with a full swing of {beat_amplitude:.2%} of the brightness (catalog about {catalog.BEAT_AMP:.1%})."
+        + (f" Of the {int((~strong.harmonic).sum())} others, {_count(kinds.get('coupled pair', 0))} part of a "
+           f"pair whose frequencies add up to a tidal harmonic (one tidal mode feeding two), "
+           f"{_count(kinds.get('possible artifact', 0))} probably a side effect of a strong neighbour and "
+           f"{_count(kinds.get('free mode', 0))} not explained by the tide." if len(kinds) else "")
         + tess_note
     )
     if not pair_ok:

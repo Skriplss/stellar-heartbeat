@@ -12,19 +12,33 @@ a little of the signal). f1, f2 and the beats do not change.
 ## Requests
 
 1. **`core.catalog.PERIOD_ERR = 0.0003`** (d, Welsh et al. 2011, Table 2: P = 41.8050 ± 0.0003).
-   Steps 4 and 5 need it for the error of n = f / f_orb. For now it is typed in `step4_harmonic_test.py`.
+   Steps 4 and 5 and the module's f1/f2 table need it for the error of n = f / f_orb (it dominates:
+   ~0.0007 at n = 90, against ~0.00001 from the frequency). For now it is typed in
+   `step4_harmonic_test.py` and `modules/tides/analysis.py` (`PERIOD_ERR`).
 2. **`core.plotting` helpers.** For now the notebooks use `plotly.graph_objects` directly, and
    `modules/tides/analysis.py` has one small `_add_line(fig, x, y, name, color)` marked TODO: swap it
    for your helper. Needed:
    - lines over a light curve: the two-mode model and the beat envelope (step 5, figure 3 of the task);
    - several periodograms on one axis: Kepler and one TESS sector over each other (step 6, figure 4);
-   - points with error bars: distance of each mode to the nearest integer harmonic (step 4, optional).
+   - points with error bars: distance of each mode to the nearest integer harmonic (step 4, optional);
+   - markers on a figure (the "loudest" points on the beat envelope) and a text box in a corner
+     (the resolution dn = P/T on the Kepler vs TESS figure). Now plain plotly in `analysis.py`.
 3. **Runtime.** `analyze()` takes ~7.5 min on the full Kepler SAP data (two prewhitening passes of
    150 peaks each, then a joint fit of ~125 sinusoids, twice). The app's `st.cache_data` keeps it for
    the session, but the first open of the tab waits. A disk cache (e.g. in `cache/`) would help:
    your call where and how.
 4. **`.idea/` (PyCharm settings) is not in `.gitignore`.** Suggest adding it, so nobody commits it by accident.
-5. ~~Units in `Result.numbers`~~: done, `beat_amplitude` is now `(0.00103, "fraction")`, like module A.
+5. ~~Units in `Result.numbers`~~: done, `beat_amplitude` is now `(0.00103, "fraction")`, like module A;
+   `n_modes` and `n_harmonic` are now `(67, "modes")`, `(51, "modes")`.
+6. **`app.py`, `fmt()`: frequencies lose their last zero.** It prints `f"{value:.6g}"`, so f2 = 2.17680
+   shows as `2.1768` in "Numbers" and "Catalog checks". Suggest `:.5f` when the unit is `"1/d"`.
+   (Module tables already print `:.5f` as text.)
+7. **`app.py`, "Catalog checks" table is cut off at the bottom** (`col2.dataframe(...)` has no height,
+   and the long check names wrap). Suggest a height from the number of rows, e.g.
+   `height=35 * (len(checks) + 1) + 3`, or `width="stretch"` on its own row instead of a half column.
+8. **Errors of f1_harmonic / f2_harmonic in the summary.** The contract has one number per key, so
+   `91.0013 ± 0.00001` is shown only in the module's own f1/f2 table. If the summary should show it,
+   the contract would need keys like `f1_harmonic_err`: your call (we did not add keys).
 
 ## Deviations from `tasks/task_C_tides.md`, with reasons
 
