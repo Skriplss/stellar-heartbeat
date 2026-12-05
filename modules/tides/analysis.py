@@ -17,10 +17,24 @@ drops ~20% of the points as outliers. With SAP + F1-F4: 64 922 points instead of
 57 ppm instead of 71, spectrum noise 1.6 times lower, so many more weak modes pass S/N 7.
 Kepler gives the analysis (4 years -> fine frequency resolution); TESS only figure 4.
 Amplitudes are fractions in the code, ppm or % only for display.
+
+Snapshot: the full analysis needs the light curves (cache/, never committed) and ~7 min of CPU. So it is
+run once with `python -m modules.tides`, which saves the Result to modules/tides/snapshot.json (numbers,
+checks, explain, figures; no light curves). analyze() with no arguments returns that saved Result, so the
+app shows the tab at once on any machine or server, without data and without the computation.
+analyze(lc, ephemeris) with arguments always computes from scratch.
 """
+import hashlib
+import io
+import json
+from dataclasses import asdict
+from datetime import date
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+import plotly.io as pio
 from scipy.optimize import curve_fit
 
 from core import catalog, data, orbit, plotting, stats
@@ -204,8 +218,22 @@ def _add_line(fig, x, y, name, color, width=2):
     fig.add_trace(go.Scatter(x=x, y=y, mode="lines", name=name, line=dict(width=width, color=color)))
 
 
+def _no_webgl(fig):
+    """core.plotting draws points with Scattergl (WebGL): in a browser without graphics acceleration the
+    plot is empty. Same traces as plain Scatter (as module period does). TODO(Dmytro): in core.plotting."""
+    traces = []
+    for tr in fig.data:
+        d = tr.to_plotly_json()
+        if d.pop("type") == "scattergl":
+            tr = go.Scatter(**d)
+        traces.append(tr)
+    fig.data = []
+    fig.add_traces(traces)
+
+
 def figure_spectrum(time, y, f_orb):
-    freq, amp = amplitude_spectrum(time, y)
+    # only the part that is shown (harmonics 25-100): a third of the points, a lighter page
+    freq, amp = amplitude_spectrum(time, y, (N_MIN - 5) * f_orb, 100 * f_orb)
     fig = plotting.periodogram(freq, amp * 1e6, harmonics=[90, 91], f_orb=f_orb, in_harmonics=True,
                                title="Oscillations after removing the brightening (Kepler)")
     fig.update_yaxes(title="Amplitude (ppm)")
@@ -235,18 +263,22 @@ def figure_beats(time, y_two, m1, m2, t_mid, period, tp, loud_times):
     t_b = t_a + 3 * period
     sel = (time >= t_a) & (time < t_b)
 
-    grid = np.linspace(t_a, t_b, 20000)
+    grid = np.linspace(t_a, t_b, 8000)            # ~30 points per 11-h oscillation: smooth enough
     two = sinusoids(grid, t_mid, 0.0, [m1.f, m2.f], [m1.a, m2.a], [m1.b, m2.b])
-    dphi = 2 * np.pi * (m2.f - m1.f) * (grid - t_mid) + np.arctan2(m2.b, m2.a) - np.arctan2(m1.b, m1.a)
+    # the envelope changes slowly (once per ~42 d): 600 points are plenty
+    grid_env = np.linspace(t_a, t_b, 600)
+    dphi = 2 * np.pi * (m2.f - m1.f) * (grid_env - t_mid) + np.arctan2(m2.b, m2.a) - np.arctan2(m1.b, m1.a)
     env = np.sqrt(m1.amp ** 2 + m2.amp ** 2 + 2 * m1.amp * m2.amp * np.cos(dphi))
 
     fig = plotting.lightcurve(pd.DataFrame({"time_bjd": time[sel], "flux": y_two[sel] * 1e6,
                                             "mission": "Kepler"}),
                               title="Beats of the 90th and 91st harmonics repeat once per orbit")
+    _no_webgl(fig)
     x = grid - plotting.BKJD0
     _add_line(fig, x, two * 1e6, "90th + 91st harmonic", plotting.COLORS["model"], width=1)
-    _add_line(fig, x, env * 1e6, "envelope (beats)", plotting.COLORS["flare"])
-    _add_line(fig, x, -env * 1e6, "envelope (beats)", plotting.COLORS["flare"])
+    x_env = grid_env - plotting.BKJD0
+    _add_line(fig, x_env, env * 1e6, "envelope (beats)", plotting.COLORS["flare"])
+    _add_line(fig, x_env, -env * 1e6, "envelope (beats)", plotting.COLORS["flare"])
     fig.data[-1].showlegend = False
     for k in range(int(np.ceil((t_a - tp) / period)), int((t_b - tp) / period) + 1):
         fig.add_vline(x=tp + k * period - plotting.BKJD0, line=dict(dash="dot", width=1.5, color="#888888"),
@@ -281,8 +313,56 @@ def ordinal(x):
     return f"{n}{suffix}"
 
 
+# ---------------------------------------------------------------- snapshot of the result
+SNAPSHOT = Path(__file__).with_name("snapshot.json")
+
+
+def code_version():
+    """Short fingerprint of this file: the snapshot remembers which code made it (a test compares)."""
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
+
+
+def _light(fig):
+    """A copy of the figure with its long number arrays as float32: half the size, the same picture
+    (7 significant digits: n = 90.0001 and times to ~10 s stay exact on screen)."""
+    fig = go.Figure(fig)
+    for tr in fig.data:
+        for axis in ("x", "y"):
+            values = getattr(tr, axis, None)
+            if values is not None and len(values) > 100:
+                setattr(tr, axis, np.asarray(values, dtype=np.float32))
+    return fig
+
+
+def save_snapshot(res, path=SNAPSHOT):
+    """Result -> JSON: numbers and checks as they are, figures as plotly JSON, tables as pandas JSON."""
+    figures = [{"table": f.to_json(orient="split")} if isinstance(f, pd.DataFrame)
+               else {"plotly": _light(f).to_json()} for f in res.figures]
+    out = {"made": date.today().isoformat(), "code": code_version(),
+           "numbers": {k: [v, u] for k, (v, u) in res.numbers.items()},
+           "checks": [asdict(c) for c in res.checks], "explain": res.explain, "figures": figures}
+    Path(path).write_text(json.dumps(out, ensure_ascii=False))
+
+
+def load_snapshot(path=SNAPSHOT):
+    """JSON -> Result, the same object analyze() computes."""
+    d = json.loads(Path(path).read_text())
+    figures = [pd.read_json(io.StringIO(f["table"]), orient="split") if "table" in f else pio.from_json(f["plotly"])
+               for f in d["figures"]]
+    return Result(module="tides", figures=figures, numbers={k: (v, u) for k, (v, u) in d["numbers"].items()},
+                  checks=[Check(**c) for c in d["checks"]], explain=d["explain"])
+
+
 def analyze(lc=None, ephemeris=None) -> Result:
-    """lc=None -> load_sap() (raw SAP, our filters); ephemeris=None -> core.catalog.EPHEMERIS."""
+    """No arguments -> the saved snapshot (no data, no computation); see the module docstring.
+    With lc or ephemeris -> the full analysis, compute()."""
+    if lc is None and ephemeris is None and SNAPSHOT.exists():
+        return load_snapshot()
+    return compute(lc, ephemeris)
+
+
+def compute(lc=None, ephemeris=None) -> Result:
+    """The full analysis. lc=None -> load_sap() (raw SAP, our filters); ephemeris=None -> catalog.EPHEMERIS."""
     if lc is None:
         lc = load_sap()
     if ephemeris is None:
