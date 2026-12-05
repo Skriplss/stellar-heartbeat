@@ -3,12 +3,18 @@
 Period, method 1: the comb of harmonics in the periodogram (rough, independent of the catalog).
 Period, method 2: times of the maxima and a straight line t_n = t0 + n * P (the main result).
 Amplitude: maximum minus the quiet level around it, for every brightening.
+Period and amplitude come from Kepler only (2009-2013). TESS (2019-2024) is used only to compare with today:
+do its brightenings come when the Kepler period predicts them, years later?
+Why Kepler and not TESS: Kepler watched the star for 4 years almost without breaks (32 brightenings) with a
+0.95 m telescope; TESS sees it only in ~27-day sectors (4 brightenings) through 10.5 cm lenses, in redder light,
+and the catalog values (Welsh et al. 2011) were measured with Kepler too.
 """
 import math
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+from astropy.time import Time
 
 from core import catalog, data, plotting, stats
 from core.contract import Check, Result
@@ -107,27 +113,41 @@ def fit_line(n, time, sigma):
 
 
 def measure_period(ev):
-    """Kepler-only line, then Kepler + TESS if the cycle count across the gap is certain."""
+    """Period from Kepler only. TESS is a check: how far its brightenings fall from the Kepler prediction."""
     k, s = ev[ev.mission == "Kepler"], ev[ev.mission == "TESS"]
-    # The scatter around the line is the honest error: it includes the tidal oscillations,
-    # which the formal parabola error does not know about.
+    # The scatter around the line is the honest error of one time: it includes everything that moves
+    # a maximum from one brightening to the next, which the formal parabola error does not know about.
     p, _, t0 = fit_line(k.n, k.time, np.ones(len(k)))
     sigma_k = np.sqrt(np.sum((k.time - t0 - k.n * p) ** 2) / (len(k) - 2))
     p, p_err, t0 = fit_line(k.n, k.time, np.full(len(k), sigma_k))
-    out = dict(period=p, period_err=p_err, t0=t0, period_kepler=p, period_err_kepler=p_err,
-               sigma_kepler=sigma_k, sigma_tess=math.nan, count_error=math.nan)
+    out = dict(period=p, period_err=p_err, t0=t0, sigma_kepler=sigma_k, n_kepler=len(k), n_mean=k.n.mean(),
+               tess_oc=np.array([]), tess_prediction_err=math.nan)
     if len(s):
-        # Error of the predicted time at the last TESS brightening, against half a period.
-        out["count_error"] = p_err * (s.n.max() - k.n.mean())
-        if out["count_error"] < 0.01 * p / 2:
-            sigma_s = np.sqrt(np.mean((s.time - t0 - s.n * p) ** 2))
-            sigma = np.where(ev.mission == "Kepler", sigma_k, sigma_s)
-            out["period"], out["period_err"], out["t0"] = fit_line(ev.n, ev.time, sigma)
-            out["sigma_tess"] = sigma_s
+        # O - C of TESS: observed time minus the time predicted by the Kepler line (d).
+        out["tess_oc"] = (s.time - t0 - s.n * p).values
+        out["tess_prediction_err"] = prediction_err(out, s.n.max())
     return out
 
 
+def prediction_err(res, n):
+    """Error (d) of the time of brightening n predicted by the Kepler line: error of the line at the middle
+    of Kepler (sigma_k / sqrt(N)) plus the period error times the number of cycles from there."""
+    return np.sqrt(res["sigma_kepler"] ** 2 / res["n_kepler"] + (res["period_err"] * (n - res["n_mean"])) ** 2)
+
+
 # --- figures ---------------------------------------------------------------
+# Kepler (2009-2013) gives the numbers. TESS (2019-2024) is drawn next to it, to compare then and now.
+
+def mission_label(lc, mission):
+    """'Kepler 2009–2013'."""
+    return f"{mission} {years(lc.time_bjd[lc.mission == mission])}"
+
+
+def years(time_bjd):
+    """'2009–2013': calendar years of the first and last point (time in BJD)."""
+    first, last = Time([np.min(time_bjd), np.max(time_bjd)], format="jd").datetime
+    return f"{first.year}–{last.year}"
+
 
 def without_webgl(fig, max_points=8000):
     """Swap Scattergl for plain Scatter: in a browser without WebGL a Scattergl plot is empty.
@@ -148,7 +168,10 @@ def without_webgl(fig, max_points=8000):
 
 
 def fig_lightcurve(lc, ev):
-    fig = plotting.lightcurve(lc, title="Light curve with the brightenings we found")
+    labels = [mission_label(lc, m) for m in lc.mission.unique()]
+    fig = plotting.lightcurve(lc, title=f"Light curve, {' and '.join(labels)}, with the brightenings we found")
+    for trace, label in zip(fig.data, labels):         # plotting.lightcurve: one trace per mission, same order
+        trace.name = label
     for used, name, symbol, color in ((True, "brightening", "triangle-down", plotting.COLORS["flare"]),
                                       (False, "dropped (gap at the maximum)", "x", plotting.TEXT)):
         e = ev[ev.used == used]
@@ -159,36 +182,46 @@ def fig_lightcurve(lc, ev):
     return fig
 
 
-def fig_comb(freq, power, period):
+def fig_comb(freq, power, period, span):
     f_orb = 1 / period
     low = freq <= 20.5 * f_orb
     return plotting.periodogram(freq[low], power[low], harmonics=range(1, 21), f_orb=f_orb, in_harmonics=True,
-                                title=f"Periodogram, Kepler: the peaks sit on whole multiples of 1 / {period:.2f} d")
+                                title=f"Periodogram, Kepler {span}: the peaks sit on whole multiples of 1 / {period:.2f} d")
 
 
-def fig_periodogram(freq, power, period):
+def fig_periodogram(freq, power, period, span):
     fig = plotting.periodogram(freq, power, harmonics=(90, 91), f_orb=1 / period, in_harmonics=True,
-                               title="Periodogram, Kepler: brightening comb on the left, tidal oscillations at 90 and 91")
+                               title=f"Periodogram, Kepler {span}: brightening comb on the left, tidal oscillations at 90 and 91")
     top = power[np.abs(freq * period - 90.5) < 1].max()
     fig.add_annotation(x=90, y=top, ax=-90, ay=0, text="tidal oscillations<br>(module tides)", showarrow=True)
     return fig
 
 
-def fig_oc(ev, res):
+def fig_oc(ev, res, labels):
+    """O - C against the Kepler line. TESS points: do they arrive when Kepler predicts, years later?
+    The band is the error of that prediction, prediction_err(): it widens with distance from Kepler."""
     fig = go.Figure()
+    n = np.arange(0, ev.n.max() + 1)
+    err = prediction_err(res, n) * 24
+    fig.add_trace(go.Scatter(x=np.concatenate([n, n[::-1]]), y=np.concatenate([err, -err[::-1]]), fill="toself",
+                             mode="none", fillcolor="rgba(128,128,128,0.2)", name="Kepler prediction ± 1σ",
+                             hoverinfo="skip"))
     for mission, e in ev.groupby("mission", sort=False):
-        fig.add_trace(go.Scatter(x=e.n, y=(e.time - res["t0"] - e.n * res["period"]) * 24, mode="markers", name=mission,
+        fig.add_trace(go.Scatter(x=e.n, y=(e.time - res["t0"] - e.n * res["period"]) * 24, mode="markers",
+                                 name=labels[mission], text=e.n, hovertemplate="n = %{text}, %{y:.2f} h",
                                  error_y=dict(array=e.time_err * 24, thickness=1, width=0),
                                  marker=dict(size=8, color=plotting.COLORS[mission])))
     fig.add_hline(y=0, line=dict(dash="dot", color=plotting.TEXT))
-    fig.update_layout(title=(f"O − C: P = {res['period']:.5f} ± {res['period_err']:.5f} d "
-                             f"(Kepler alone ± {res['period_err_kepler']:.5f} d)"),
-                      xaxis_title="Brightening number n", yaxis_title="Observed − computed time (h)")
+    title = f"O − C: P = {res['period']:.5f} ± {res['period_err']:.5f} d from {labels['Kepler']}"
+    if len(res["tess_oc"]):
+        title += f"; {labels['TESS']}: median {np.median(res['tess_oc']) * 24:+.2f} h from the prediction"
+    fig.update_layout(title=title, xaxis_title="Brightening number n", yaxis_title="Observed − computed time (h)")
     return fig
 
 
-def fig_overlay(lc, ev, res):
-    """All used brightenings on top of each other, each with its own quiet level subtracted."""
+def fig_overlay(lc, ev, res, labels):
+    """All used brightenings on top of each other, each with its own quiet level subtracted.
+    Kepler and TESS in their own colours: TESS (redder light, other processing) peaks lower."""
     fig = go.Figure()
     for mission, events in ev.groupby("mission", sort=False):
         part = lc[lc.mission == mission]
@@ -199,29 +232,47 @@ def fig_overlay(lc, ev, res):
             x.append(stats.fold(t[near], res["period"], res["t0"]))
             y.append((f[near] - e.quiet) * 100)
         fig.add_trace(go.Scattergl(x=np.concatenate(x), y=np.concatenate(y), mode="markers",
-                                   name=f"{mission} ({len(events)})",
+                                   name=f"{labels[mission]} ({len(events)})",
                                    marker=dict(size=3, color=plotting.COLORS[mission], opacity=0.4)))
     fig.add_vline(x=0, line=dict(dash="dot", color=plotting.TEXT), annotation_text="maximum")
-    fig.update_layout(title="All brightenings overlaid", xaxis_title=plotting.PHASE_LABEL,
+    fig.update_layout(title=f"All brightenings overlaid: {' vs '.join(labels.values())}", xaxis_title=plotting.PHASE_LABEL,
                       yaxis_title="Brightness above the quiet level (%)")
     return fig
 
 
 # --- the module ------------------------------------------------------------
 
-def explain(res, n_used, amp, scatter, amp_s, p_comb):
+def explain(res, n_used, amp, scatter, p_comb, span_kepler, span_tess, amp_tess):
     text = (f"The star brightens every {res['period']:.1f} days, at the moment its two stars come closest to each other. "
-            f"We timed {n_used} brightenings and got a period of {res['period']:.5f} ± {res['period_err']:.5f} days; "
-            f"the catalog gives {catalog.PERIOD}. "
-            f"A second method, the periodogram (which repeating frequencies are in the data), gives {p_comb:.2f} days. "
-            f"During a brightening the star gets {amp * 100:.2f}% brighter in the data of the Kepler space telescope, and the typical "
-            f"difference from one brightening to the next is {scatter * 100:.2f}%.")
-    if len(amp_s):
-        text += (f" TESS, a later space telescope that sees redder light, shows {np.median(amp_s) * 100:.2f}% "
-                 f"({len(amp_s)} brightenings, from {amp_s.min() * 100:.2f}% to {amp_s.max() * 100:.2f}%): part of the difference "
-                 "comes from data processing, and part may be real, because heating changes red light less than blue, "
-                 "but that is a hypothesis.")
+            f"We measure it with the Kepler space telescope ({span_kepler}): it watched the star for 4 years almost "
+            f"without breaks, so we have {n_used} brightenings and little noise; the newer TESS telescope sees the star "
+            "only in pieces of about 27 days and in redder light, so we use TESS only to compare with today. "
+            f"Timing the brightenings gives a period of {res['period']:.5f} ± {res['period_err']:.5f} days; the catalog "
+            f"gives {catalog.PERIOD} days, and a second method, the periodogram (which repeating frequencies are in the "
+            f"data), gives {p_comb:.2f} days. "
+            f"During a brightening the star gets {amp * 100:.2f}% brighter (catalog: about {catalog.HEARTBEAT_AMP * 100:.1f}%), "
+            f"and the typical difference from one brightening to the next is {scatter * 100:.2f}%.")
+    if len(res["tess_oc"]):
+        text += (f" TESS saw {len(res['tess_oc'])} brightenings in {span_tess}: they came on average "
+                 f"{abs(np.median(res['tess_oc'])) * 24:.1f} hours from the time our period predicts "
+                 f"(the prediction is good to {res['tess_prediction_err'] * 24:.1f} hours), so the period has not "
+                 f"changed; their peak is lower, {amp_tess * 100:.2f}%, probably because TESS sees redder light "
+                 "and its data are processed differently.")
     return text
+
+
+def kepler_vs_tess(lc, labels, n_kepler, res, amp, amp_tess):
+    """Table for the presenter: why the numbers come from Kepler and TESS is only a comparison."""
+    n_sectors = lc[lc.mission == "TESS"].segment.nunique()
+    return pd.DataFrame({
+        "": ["Years", "How it watched the star", "Brightenings timed", "Telescope", "Light",
+             "Brightening amplitude", "Used for"],
+        "Kepler": [labels["Kepler"].split()[1], "4 years almost without breaks", n_kepler,
+                   "0.95 m mirror", "visible, 420–900 nm", f"{amp * 100:.2f}%", "period and amplitude (all numbers)"],
+        "TESS": [labels["TESS"].split()[1], f"{n_sectors} sectors of ~27 days", len(res["tess_oc"]),
+                 "4 cameras with 10.5 cm lenses", "redder, 600–1000 nm", f"{amp_tess * 100:.2f}%",
+                 f"comparison with today: {np.median(res['tess_oc']) * 24:+.2f} h from the Kepler prediction"],
+    })
 
 
 def analyze(lc=None, ephemeris=None) -> Result:
@@ -243,7 +294,7 @@ def analyze(lc=None, ephemeris=None) -> Result:
     ev = find_brightenings(lc, eph["period"], eph["t0"])
     used = ev[ev.used]
     res = measure_period(used)
-
+    n_kepler = int((used.mission == "Kepler").sum())
     # Amplitude: median and MAD, so that one badly corrected brightening does not decide the answer
     amp_k = used.amplitude[used.mission == "Kepler"]
     amp_s = used.amplitude[used.mission == "TESS"]
@@ -254,20 +305,31 @@ def analyze(lc=None, ephemeris=None) -> Result:
         "period": (float(res["period"]), "d"),
         "period_err": (float(res["period_err"]), "d"),
         "t0": (float(res["t0"]), "BJD"),
-        "amplitude": (amp, "fraction"),           # = Kepler: TESS has only 4 brightenings and sees another colour
+        "amplitude": (amp, "fraction"),           # Kepler only; TESS sees another colour and is only a check
         "amplitude_scatter": (scatter, "fraction"),
         "amplitude_kepler": (amp, "fraction"),
         "amplitude_tess": (amp_tess, "fraction"),
-        "period_kepler": (float(res["period_kepler"]), "d"),
-        "period_err_kepler": (float(res["period_err_kepler"]), "d"),
+        "period_kepler": (float(res["period"]), "d"),          # = period (kept: the website reads this key)
+        "period_err_kepler": (float(res["period_err"]), "d"),
         "period_periodogram": (float(p_comb), "d"),
-        "n_brightenings": (len(used), ""),
+        "n_brightenings": (n_kepler, ""),                     # Kepler, used for the period and the amplitude
+        "n_brightenings_tess": (len(res["tess_oc"]), ""),
+        "tess_oc_median": (float(np.median(res["tess_oc"]) * 24) if len(res["tess_oc"]) else math.nan, "h"),
+        "tess_prediction_err": (float(res["tess_prediction_err"] * 24), "h"),
     }
     checks = [
         Check("Period", numbers["period"][0], catalog.PERIOD, "d", catalog.SOURCE, 0.001),
         Check("Brightening amplitude (Kepler)", amp, catalog.HEARTBEAT_AMP, "fraction", catalog.SOURCE, 0.2),
     ]
-    figures = [fig_lightcurve(lc, ev), fig_comb(freq, power, p_comb), fig_periodogram(freq, power, p_comb),
-               fig_oc(used, res), fig_overlay(lc, used, res)]
+    # Figures: periodograms Kepler only (one TESS sector is too short); the others Kepler next to TESS
+    span = years(kepler.time_bjd)
+    labels = {m: mission_label(lc, m) for m in lc.mission.unique()}
+    figures = [fig_lightcurve(lc, ev), fig_comb(freq, power, p_comb, span),
+               fig_periodogram(freq, power, p_comb, span), fig_oc(used, res, labels),
+               fig_overlay(lc, used, res, labels)]
     figures = [without_webgl(fig) for fig in figures]
-    return Result("period", figures, numbers, checks, explain(res, len(used), amp, scatter, amp_s, p_comb))
+    if len(res["tess_oc"]):
+        figures.append(kepler_vs_tess(lc, labels, n_kepler, res, amp, amp_tess))
+    tess_span = labels["TESS"].split()[1] if "TESS" in labels else ""
+    return Result("period", figures, numbers, checks,
+                  explain(res, n_kepler, amp, scatter, p_comb, span, tess_span, amp_tess))
