@@ -1,0 +1,83 @@
+# A teammate's push to feat/* is checked and, if everything passes, merged into main:
+#   1. the branch must merge into main without conflicts (no conflict is ever resolved automatically);
+#   2. the tests (tests/ and modules/*/test_*.py) must pass on the merged code, with the data from cache_seed/,
+#      so nothing is downloaded from MAST;
+#   3. gitleaks must find no secrets in the branch's commits;
+#   4. then the merge is pushed to main and the site is redeployed (a push made with GITHUB_TOKEN does not start
+#      pages.yml by itself; Streamlit Cloud follows main on its own).
+# Anything red stops before step 4 and main stays as it was: the run's log says which step failed.
+name: check and merge
+
+on:
+  push:
+    branches: ["feat/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  merge:
+    needs: gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: merge-into-main   # one merge at a time; a queued one starts from the main the previous one pushed
+      cancel-in-progress: false
+    permissions:
+      contents: write   # push the merge to main
+      actions: write    # start pages.yml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Merge the branch into main (stops on a conflict)
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          before=$(git rev-parse HEAD)
+          if ! git merge --no-ff --no-edit -m "Merge $GITHUB_REF_NAME" "$GITHUB_SHA"; then
+            echo "::error::$GITHUB_REF_NAME conflicts with main in: $(git diff --name-only --diff-filter=U | tr '\n' ' ')"
+            git merge --abort
+            exit 1
+          fi
+          echo "changed=$([ "$(git rev-parse HEAD)" != "$before" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        if: steps.merge.outputs.changed == 'true'
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install
+        if: steps.merge.outputs.changed == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Tests on the merged code
+        if: steps.merge.outputs.changed == 'true'
+        run: |
+          mkdir -p cache && cp -rn cache_seed/. cache/
+          python -m pytest -q tests modules
+
+      - name: Push to main
+        if: steps.merge.outputs.changed == 'true'
+        run: git push origin HEAD:main
+
+      - name: Redeploy the site
+        if: steps.merge.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main
