@@ -2,9 +2,10 @@
 import math
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from core import catalog, contract, orbit, stats
+from core import catalog, contract, orbit, plotting, stats
 from core.data import detrend
 from core.synthetic import make_koi54_like
 
@@ -123,3 +124,25 @@ def test_stub_modules_return_valid_results():
     import modules.tides
     for name, mod in (("period", modules.period), ("profile", modules.profile), ("tides", modules.tides)):
         contract.validate(mod.analyze(), contract.REQUIRED_KEYS[name])
+
+
+def test_periodogram_is_light_but_keeps_every_peak():
+    # A periodogram of 4 years has ~35 000 frequencies: far more than a screen has pixels. The line keeps the
+    # highest point of every block, so no peak is lost, with at most MAX_LINE_POINTS points.
+    freq = np.linspace(0.005, 2.3, 50_000)
+    power = 0.01 * np.random.default_rng(0).random(freq.size)
+    peaks = [3_001, 17_777, 42_424]
+    power[peaks] = [0.5, 0.9, 0.7]                          # one-sample-wide peaks
+    fig = plotting.periodogram(freq, power)
+    x, y = np.asarray(fig.data[0].x, float), np.asarray(fig.data[0].y, float)
+    assert len(x) <= plotting.MAX_LINE_POINTS
+    for k in peaks:
+        assert np.isclose(y, power[k], atol=1e-6).any() and np.isclose(x, freq[k], atol=1e-6).any()
+
+
+def test_point_clouds_are_sent_as_float32():
+    # float32 halves what every browser downloads; 7 digits are 0.1 ppm of flux and ~20 s of time at BJD-2454833.
+    df = pd.DataFrame({"time_bjd": 2454833 + np.linspace(100, 1600, 1000), "flux": 1 + np.zeros(1000),
+                       "mission": "Kepler"})
+    fig = plotting.lightcurve(df)
+    assert np.asarray(fig.data[0].x).dtype == np.float32 and np.asarray(fig.data[0].y).dtype == np.float32
