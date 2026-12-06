@@ -300,7 +300,6 @@ def _analyze(raw, ephemeris):
         figures.param_slider(oc, om, fit, period, "e"),
         figures.param_slider(oc, om, fit, period, "i"),
         figures.param_slider(oc, om, fit, period, "omega"),
-        figures.orientation_grid(fit["e"], period, oc, om, tp=fit["tp"]),
         figures.orbit_sketch(fit["e"], a, R_STAR, catalog.RADIUS),
     ]
     figs = [f if isinstance(f, pd.DataFrame) else figures.finish(f)   # no TESS data -> no Kepler/TESS figure
