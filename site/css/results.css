@@ -165,6 +165,7 @@
 .chart .axes text.title { fill: var(--ink-2); font-size: 11px; }
 .chart .axes .base, .chart .axes .tick { stroke: var(--line-2); stroke-width: 1; }
 .chart .marks line { stroke: var(--heat-dim); stroke-width: 1; }
+.chart .marks line.quiet { stroke: var(--line-2); stroke-dasharray: 2 4; }
 .chart .marks text { font: 400 10px var(--mono); fill: var(--ink-2); paint-order: stroke; stroke: var(--bg-1); stroke-width: 3px; stroke-linejoin: round; }
 .chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .line--dense { stroke-width: 1.25; }

@@ -132,7 +132,8 @@ export function renderFigure(src, host, { reserve = 0 } = {}) {   // reserve: px
     svgEl('text', { x: W - M.r, y: H - 6, 'text-anchor': 'end', class: 'title' }, axes).textContent = fig.x_title || '';
 
     const mg = svgEl('g', { class: 'marks' }, svg), ml = svgEl('g', { class: 'marks' });   // labels go on top of the data
-    xm.forEach(m => svgEl('line', { x1: X(m.value), x2: X(m.value), y1: M.t - 4, y2: H - M.b }, mg));
+    // an unlabelled mark is a quiet reference line (e.g. the other whole harmonics around 90 and 91)
+    xm.forEach(m => svgEl('line', { x1: X(m.value), x2: X(m.value), y1: M.t - 4, y2: H - M.b, ...(m.label ? {} : { class: 'quiet' }) }, mg));
     placed.forEach(({ m, x, row, right }) =>
       svgEl('text', { x: right ? x + 4 : x - 4, y: 10 + row * 12, 'text-anchor': right ? 'start' : 'end' }, ml).textContent = m.label);
     marks.filter(m => m.axis === 'y' && m.value >= y0 && m.value <= y1).forEach(m => {

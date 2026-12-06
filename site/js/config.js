@@ -300,7 +300,7 @@ export const ACTS = [
     summary: { text: 'Hviezdy kmitajú presne na 90. a 91. násobku orbitálnej frekvencie: oscilácie budia slapy. Ich zázneje majú rozkmit {beat_amplitude}.', checks: [[/^f1/i, 'f1'], [/^f2/i, 'f2']] },
     figures: [
       { id: 'tides-1', help: H.spectrum, keywords: ['oscillations after removing', 'amplitude spectrum'], text: {
-        see: 'Amplitúdové spektrum po odčítaní modelu zjasnenia, frekvencia v násobkoch orbitálnej frekvencie.',
+        see: 'Amplitúdové spektrum po odčítaní modelu zjasnenia, výrez okolo 90. a 91. harmonickej (85.–96.); frekvencia v násobkoch orbitálnej frekvencie, bodkované čiary sú ostatné celé násobky.',
         means: 'Dominantné módy ležia presne na 90. a 91. harmonickej ({f1_harmonic} a {f2_harmonic}). Vlastné pulzácie hviezdy nemajú dôvod padnúť na celočíselné násobky orbitálnej frekvencie: ide o slapmi budené oscilácie. Z {n_modes} módov so S/N\u00a0≥\u00a07 je {n_harmonic} presných harmonických.' } },
       { id: 'tides-4', help: H.beats, keywords: ['beats of the 90th'], text: {
         see: 'Súčet 90. a 91. harmonickej v čase a jeho obálka.',
