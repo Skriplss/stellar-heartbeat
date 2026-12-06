@@ -102,7 +102,7 @@ const H = {
   overlay: {
     basis: [
       'Dva grafy celého obehu (fáza −0,5 až 0,5), Kepler 2009–2013 a TESS 2019–2024; fázu dáva perióda P a t₀ z časovania O − C (len Kepler). <b>Pred filtrami</b>: surový tok SAP presne zo súborov, vynechané sú len prázdne body (NaN); každý obeh je vydelený mediánom svojej pokojovej časti. Bez masky kvality NASA, bez odstránenia odľahlých bodov, bez korekcie driftu, preto skoky medzi kvartálmi a drift zostávajú.',
-      '<b>Po filtroch</b>: filtre F1–F4 modulu profilu (prázdne body; body so zlým príznakom kvality NASA; každý kvartál a sektor normovaný na svoju pokojovú úroveň; odľahlé jednotlivé body), potom je každý obeh v rámci jedného kvartálu či sektora vydelený parabolou cez svoje pokojové body, ako vo Welsh et al. 2011; úsek s menej ako 50 pokojovými bodmi sa vynechá. Oba grafy sú len ukážka celého obehu: amplitúdu počíta modul periódy z vrcholov parabol časovania na toku po odstránení driftu (core/data.py), nie z týchto grafov.',
+      '<b>Po filtroch</b>: modul profilu má šesť filtrov F1–F6; na celý obeh sa použijú F1–F4 (prázdne body; body so zlým príznakom kvality NASA; každý kvartál a sektor normovaný na svoju pokojovú úroveň; odľahlé jednotlivé body), F5–F6 pracujú len v oknách zjasnení. Namiesto nich je každý obeh v rámci jedného kvartálu či sektora vydelený parabolou cez svoje pokojové body, ako vo Welsh et al. 2011; úsek s menej ako 50 pokojovými bodmi sa vynechá. Oba grafy sú len ukážka celého obehu: amplitúdu počíta modul periódy z vrcholov parabol časovania na toku po odstránení driftu (core/data.py), nie z týchto grafov.',
     ],
     formulas: [
       Fm.phase,
@@ -132,22 +132,6 @@ const H = {
       ['a, b, c', 'koeficienty paraboly cez vrchol (okno ±0,4 d)'],
       ['F<sub>max</sub>, A', 'výška vrcholu paraboly a amplitúda zjasnenia'],
       ['MAD', 'medián absolútnych odchýlok od mediánu; 1,4826 · MAD je pre gaussovský šum smerodajná odchýlka'],
-    ],
-  },
-  lc: {
-    basis: ['Surový tok SAP z Keplera (2009–2013) a TESS (2019–2024) po odstránení driftu, normovaný na pokojovú úroveň 1. Zjasnenie je aspoň 3 body za sebou nad 3σ, do 1 dňa od očakávaného času; z každého obehu sa berie najvyšší kandidát. Zmerané je, ak okno paraboly ±0,4 d pokrývajú dáta aspoň na 80 % a v tom istom obehu je pokojová úroveň; inak je sivé.'],
-    formulas: [
-      [`z = ${fr('F − medián F', 'σ<sub>MAD</sub>')}`, 'Koľko sigma leží bod nad typickou úrovňou; kandidát potrebuje z &gt; 3 v 3 bodoch za sebou.'],
-      ['σ<sub>MAD</sub> = 1,4826 · medián |F − medián F|', 'Robustný šum: zjasnenia ho takmer neovplyvnia, na rozdiel od smerodajnej odchýlky.'],
-      ['|t − (t₀ + n P)| &lt; 1 d', 'Kandidát musí ležať blízko očakávaného času n-tého zjasnenia.'],
-      ['BKJD = BJD − 2 454 833,&nbsp;&nbsp; BTJD = BJD − 2 457 000', 'Časové škály Keplera a TESS; spoločná os je BJD.'],
-    ],
-    symbols: [
-      ['F', 'normovaný tok'],
-      ['z', 'odchýlka bodu od mediánu v jednotkách šumu'],
-      ['σ<sub>MAD</sub>', 'robustný odhad šumu z mediánu absolútnych odchýlok'],
-      ['t, t₀, n, P', 'čas (BJD), referenčné zjasnenie, poradové číslo obehu, perióda'],
-      ['BJD', 'barycentrický juliánsky dátum: čas príchodu svetla do ťažiska Slnečnej sústavy'],
     ],
   },
   profile: {
@@ -287,11 +271,8 @@ export const ACTS = [
         means: 'Zjasnenie pri fáze 0 je viditeľné už v surových dátach, ale obehy sa rozpadajú na pásy posunuté o 1–5 %: hviezda dopadá každý kvartál na iný čip CCD a úroveň surového toku SAP medzi kvartálmi skáče (napríklad Q3 o 5,9 % nad mediánom, Q17 o 3,4 % pod ním), čo je 3- až 7-krát viac ako samotné zjasnenie (0,7 %). Preto sa žiadne číslo neberie z tohto grafu; porovnajte ho s ďalším grafom po filtroch.' } },
       { id: 'period-5', help: H.overlay, keywords: ['after the filters', 'overlaid'], toggle: { group: 'overlay', label: 'Po filtroch' }, text: {
         see: 'Tie isté obehy PO filtroch, celý obeh od −0,5 do 0,5 fázy: Kepler (modré) a TESS (oranžové). Os y je jasnosť nad pokojovou úrovňou v percentách.',
-        how: 'Filtre F1–F4 modulu profilu: prázdne body, body so zlým príznakom kvality NASA, každý kvartál a sektor normovaný na svoju pokojovú úroveň, odľahlé jednotlivé body. Potom je každý obeh v rámci jedného kvartálu či sektora vydelený parabolou fitovanou na jeho pokojové body (|fáza| ≥ 0,1, zjasnenie maskované), ako vo Welsh et al. 2011; úsek s príliš málo pokojovými bodmi sa vynechá. Graf je len ukážkou celého obehu; amplitúda v tejto časti sa meria inak: výška vrcholu paraboly (±0,4 d) nad mediánom pokojovej časti 0,2–0,4 fázy, na toku po odstránení driftu polynómom (core/data.py).',
+        how: 'Modul profilu má šesť filtrov F1–F6. Na celý obeh sa použijú F1–F4: prázdne body, body so zlým príznakom kvality NASA, každý kvartál a sektor normovaný na svoju pokojovú úroveň, odľahlé jednotlivé body; F5–F6 pracujú len v oknách zjasnení. Namiesto nich je každý obeh v rámci jedného kvartálu či sektora vydelený parabolou fitovanou na jeho pokojové body (|fáza| ≥ 0,1, zjasnenie maskované), ako vo Welsh et al. 2011; úsek s príliš málo pokojovými bodmi sa vynechá. Graf je len ukážkou celého obehu; amplitúda v tejto časti sa meria inak: výška vrcholu paraboly (±0,4 d) nad mediánom pokojovej časti 0,2–0,4 fázy, na toku po odstránení driftu polynómom (core/data.py).',
         means: 'Celé zjasnenie sa zmestí do ±0,1 fázy (±4 dni, pätina obehu; na okraji je model pod 1 % výšky vrcholu), väčšina do ±0,05 fázy; zvyšných 33 dní je hviezda v pokoji. Zjasnenia sa prekrývajú: tvar a výška sa od obehu k obehu takmer nemenia, amplitúda {amplitude_kepler}, rozptyl medzi zjasneniami {amplitude_scatter}. Vrchol TESS je nižší, {amplitude_tess}, hoci obe misie spracúvame rovnako zo surového toku SAP a svetlo susedných hviezd vo väčších pixeloch TESS uberá len 1–2 %; pravdepodobná príčina je červenšie pásmo TESS (600–1000 nm), kde jas horúcej hviezdy relatívne slabšie reaguje na zmenu teploty (samostatne sme ju neoverovali). Pravidelné vlnenie mimo maxima, približne 90 vĺn za obeh (v Kepleri ho vidno ako zhrubnutie pásu), je 90. a 91. harmonická orbitálnej frekvencie: slapové oscilácie z časti 04.' } },
-      { id: 'period-1', help: H.lc, keywords: ['light curve with'], text: {
-        see: 'Celá svetelná krivka s nájdenými zjasneniami; sivé sú vyradené, lebo na maximum pripadla medzera v dátach.',
-        means: 'Výber je transparentný: vidno, ktoré zjasnenia vstupujú do merania a prečo niektoré nie.' } },
     ],
   },
   {
@@ -303,7 +284,7 @@ export const ACTS = [
     figures: [
       { id: 'profile-3', help: H.profile, keywords: ['priemerné zjasnenie', 'average'], text: {
         see: 'Celý obeh, fáza od −0,5 do 0,5 (1 = 41,8 dňa, 0 = maximum): merania Keplera zo všetkých obehov poskladané cez seba (modré body, každé 6.), ich medián v 1001 intervaloch na obeh, teda po približne 1 h (zelená), a fit slapového modelu Kumar et al. (1995) so sklonom pevne 5,5° (biela čiara).',
-        how: 'Na zobrazenie celého obehu (37 obehov): filtre F1–F4 a potom každý obeh v rámci kvartálu vydelený parabolou cez jeho pokojovú časť (|fáza| ≥ 0,1), ako vo Welsh et al. 2011. Fit a všetky čísla však používajú len okná zjasnení: zo surového toku SAP sme odstránili prázdne body a body s príznakom zlej kvality, kvartály normovali na medián mimo zjasnení a mimo zjasnení vyradili odľahlé body (> 5σ od kĺzavého mediánu). Okolo každého zjasnenia priamka cez úroveň 4,2–6,3 dňa pred a po vrchole odstránila drift prístroja. Z 33 zjasnení Keplera ostalo 29: štyrom chýbajú dáta (pokrytie pod 50 %) v jednom z bočných pásov 4,2–6,3 dňa alebo v jadre ±20 h okolo vrcholu, alebo ležia na hranici dvoch kvartálov, kde sa úroveň môže skokovo meniť. Modul periódy ich má 32, lebo na čas maxima mu stačí okolie vrcholu ±0,4 dňa pokryté aspoň na 80 % a pokojová úroveň z toho istého obehu.',
+        how: 'Na zobrazenie celého obehu (37 obehov): filtre F1–F4 a potom každý obeh v rámci kvartálu vydelený parabolou cez jeho pokojovú časť (|fáza| ≥ 0,1), ako vo Welsh et al. 2011. Fit a všetky čísla však používajú všetkých šesť filtrov F1–F6, len v oknách zjasnení: zo surového toku SAP sme odstránili prázdne body (F1) a body s príznakom zlej kvality (F2), kvartály normovali na medián mimo zjasnení (F3) a mimo zjasnení vyradili odľahlé body, > 5σ od kĺzavého mediánu (F4). Okolo každého zjasnenia priamka cez úroveň 4,2–6,3 dňa pred a po vrchole odstránila drift prístroja (F5). Z 33 zjasnení Keplera ostalo 29 (F6): štyrom chýbajú dáta (pokrytie pod 50 %) v jednom z bočných pásov 4,2–6,3 dňa alebo v jadre ±20 h okolo vrcholu, alebo ležia na hranici dvoch kvartálov, kde sa úroveň môže skokovo meniť. Modul periódy ich má 32, lebo na čas maxima mu stačí okolie vrcholu ±0,4 dňa pokryté aspoň na 80 % a pokojová úroveň z toho istého obehu.',
         means: 'Model opisuje tvar zjasnenia a dáva e = {e}; šírka v polovici výšky {fwhm}, nárast {rise_time}, pokles {decay_time} (merané na hladkom modeli, lebo vlnenie ≈ 0,1 % posúva priesečníky úrovní v dátach), teda takmer symetrický profil, aký sa očakáva pri pohľade takmer kolmo na dráhu. Zvyškové vlnenie s periódou P/90 ≈ 11 h model zámerne neobsahuje: sú to slapové oscilácie (časť 04).' } },
       { id: 'profile-5', help: H.chi2, keywords: ['χ²', 'chi', 'určuje e'], text: {
         see: 'Pre každú pevne zvolenú excentricitu e (os x) fit našiel najlepšie ostatné parametre; os y je kvalita fitu χ²/ν (menej = lepšie). Modrá krivka: sklon pevne na katalógových 5,5°; zelená: sklon voľný.',

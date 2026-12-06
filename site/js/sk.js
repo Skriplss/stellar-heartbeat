@@ -67,7 +67,7 @@ const PATTERNS = [
   [/^O − C: P = ([\d.]+) ± ([\d.]+) d from Kepler ([\d–]+); TESS ([\d–]+): median ([+−-]?[\d.]+) h from the prediction$/,
     m => `O − C (pozorovaný mínus vypočítaný čas maxima, observed − computed): P = ${sk(m[1])} ± ${sk(m[2])} d z Keplera ${m[3]}; TESS ${m[4]}: medián ${sk(m[5])} h od predpovede`],
   [/^O − C: P = ([\d.]+) ± ([\d.]+) d from Kepler ([\d–]+)$/, m => `O − C (pozorovaný mínus vypočítaný čas maxima, observed − computed): P = ${sk(m[1])} ± ${sk(m[2])} d z Keplera ${m[3]}`],
-  [/^All orbits overlaid, AFTER the filters \(F1–F4 of module profile \+ parabola per orbit\)$/, () => 'Všetky obehy cez seba, PO filtroch (F1–F4 modulu profilu + parabola na každý obeh)'],
+  [/^All orbits overlaid, AFTER the filters \(F1–F4 of module profile \+ parabola per orbit\)$/, () => 'Všetky obehy cez seba, PO filtroch (F1–F4 zo šiestich filtrov modulu profilu + parabola na každý obeh)'],
   [/^All orbits overlaid, BEFORE the filters: raw SAP as in the files$/, () => 'Všetky obehy cez seba, PRED filtrami: surový tok SAP, ako je v súboroch'],
   [/^All brightenings overlaid: (.+)$/, m => `Všetky zjasnenia cez seba: ${m[1].replace(' vs ', ' a ')}`],
   [/^(Kepler|TESS) (\d{4}–\d{4}) \(\d+\)$/, m => `${m[1]} ${m[2]}`],   // legend of the overlaid orbits: no orbit count
