@@ -439,26 +439,6 @@ def figure_beats(time, y_two, m1, m2, t_mid, period, tp, loud_times):
     return fig
 
 
-def figure_zoom(time, y_two, m1, m2, t_mid, period, tp, loud_times, width=2.5):
-    """A zoom of `width` days around the loudest moment (with the most data) of the beat figure:
-    single 11-hour waves are visible, with the 90 + 91 model over the points."""
-    t_a, t_b = _three_orbits(time, tp, period)
-    loud = loud_times[(loud_times >= t_a) & (loud_times < t_b)]
-    centres = loud if loud.size else np.array([(t_a + t_b) / 2])
-    counts = [np.sum(np.abs(time - c) < width / 2) for c in centres]
-    c = centres[int(np.argmax(counts))]
-    sel = np.abs(time - c) < width / 2
-    fig = plotting.lightcurve(pd.DataFrame({"time_bjd": time[sel], "flux": y_two[sel] * 1e6, "mission": "Kepler"}),
-                              title=f"Zoom: {width:g} days at the loudest beat, single waves of "
-                                    f"{24 / m1.f:.1f} and {24 / m2.f:.1f} h")
-    _no_webgl(fig)
-    grid = np.linspace(c - width / 2, c + width / 2, 600)          # ~100 points per wave
-    two = sinusoids(grid, t_mid, 0.0, [m1.f, m2.f], [m1.a, m2.a], [m1.b, m2.b])
-    _add_line(fig, grid - plotting.BKJD0, two * 1e6, "90th + 91st harmonic (model)", plotting.COLORS["model"])
-    fig.update_yaxes(title="Flux minus brightening and other modes (ppm)")
-    return fig
-
-
 def figure_tess(kepler_t, kepler_y, tess_sets, period):
     """Kepler and TESS around harmonics 90/91, on one axis. tess_sets = [(label, time, flux), ...].
     Each spectrum has its own grid step 1/(10 T) (core.stats.lomb_scargle, oversample=10), so the short
@@ -594,8 +574,7 @@ def compute(lc=None, ephemeris=None) -> Result:
     loud_times = loud_times[(loud_times > time.min()) & (loud_times < time.max())]
 
     figures = [figure_spectrum(time, resid, f_orb), mode_table(modes), main_pair_table(m1, m2, period),
-               figure_beats(time, y_two, m1, m2, t_mid, period, tp, loud_times),
-               figure_zoom(time, y_two, m1, m2, t_mid, period, tp, loud_times)]
+               figure_beats(time, y_two, m1, m2, t_mid, period, tp, loud_times)]
 
     # 6. TESS: the sector with the most points and, if there, it together with the next one (~54 d)
     tess = lc[lc.mission == "TESS"]
