@@ -31,9 +31,9 @@ jobs:
     needs: gitleaks
     runs-on: ubuntu-latest
     timeout-minutes: 120   # the module tests fit real models: tens of minutes
-    concurrency:
-      group: merge-into-main   # one merge at a time; a queued one starts from the main the previous one pushed
-      cancel-in-progress: false
+    concurrency:   # per branch: a newer push of the same branch replaces an older run; branches run side by side
+      group: merge-${{ github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: write   # push the merge to main
       actions: write    # start pages.yml
@@ -72,9 +72,18 @@ jobs:
           mkdir -p cache && cp -rn cache_seed/. cache/
           python -m pytest -q tests modules
 
-      - name: Push to main
+      - name: Push to main (if another branch got in first, merge its main too, again stopping on a conflict)
         if: steps.merge.outputs.changed == 'true'
-        run: git push origin HEAD:main
+        run: |
+          for attempt in 1 2 3 4 5; do
+            git push origin HEAD:main && exit 0
+            git fetch origin main
+            if ! git merge --no-edit -m "Merge main into $GITHUB_REF_NAME" origin/main; then
+              echo "::error::main changed during the run and now conflicts with $GITHUB_REF_NAME"
+              exit 1
+            fi
+          done
+          exit 1
 
       - name: Redeploy the site
         if: steps.merge.outputs.changed == 'true'
