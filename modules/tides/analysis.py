@@ -347,13 +347,21 @@ def _no_webgl(fig):
     fig.add_traces(traces)
 
 
+ZOOM_N = (85, 96)         # the spectrum figure shows harmonics 85-96: a zoom on the 90th and 91st
+
+
 def figure_spectrum(time, y, f_orb):
-    # only the part that is shown (harmonics 25-100): a third of the points, a lighter page
-    freq, amp = amplitude_spectrum(time, y, (N_MIN - 5) * f_orb, 100 * f_orb)
+    """Zoom on the 90th and 91st harmonics. Only the part that is shown is computed; the grid step is
+    1 / (10 T) (stats.lomb_scargle, oversample=10), so the peaks and the rise towards them are smooth."""
+    freq, amp = amplitude_spectrum(time, y, ZOOM_N[0] * f_orb, ZOOM_N[1] * f_orb)
     fig = plotting.periodogram(freq, amp * 1e6, harmonics=[90, 91], f_orb=f_orb, in_harmonics=True,
                                title="Oscillations after removing the brightening (Kepler)")
+    # the other whole n: the same dotted line as core.plotting draws, without a label
+    for n in range(ZOOM_N[0], ZOOM_N[1] + 1):
+        if n not in (90, 91):
+            fig.add_vline(x=n, line=dict(width=1, dash="dot", color="#888888"))
     fig.update_yaxes(title="Amplitude (ppm)")
-    fig.update_xaxes(range=[N_MIN - 5, 100])
+    fig.update_xaxes(range=list(ZOOM_N))
     return fig
 
 
