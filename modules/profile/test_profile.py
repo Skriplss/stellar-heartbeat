@@ -360,14 +360,16 @@ def test_whole_orbit_flattening_keeps_the_flare_and_removes_drift():
 
 
 def test_phase_figures_show_the_whole_orbit():
-    # The profile, Kepler vs TESS, the sliders and the shape grid show phase -0.5..0.5, not only the flare window.
+    # The profile, Kepler vs TESS and the sliders show phase -0.5..0.5, not only the flare window.
+    # The i x omega shape grid was dropped at the user's request.
     df, truth = synthetic(seed=0)
     df = pd.concat([df, df.assign(mission="TESS", time_bjd=df.time_bjd + 3650)], ignore_index=True)
     res = analyze(df, {"period": P, "t0": truth["t0"]})
     figs = [f for f in res.figures if not isinstance(f, pd.DataFrame)]
-    starts = ("Priemerné zjasnenie", "Tá istá hviezda", "Ako pretiahnutie", "Ako sklon", "Ako natočenie", "Tvar zjasnenia")
+    assert not [f for f in figs if f.layout.title.text.startswith("Tvar zjasnenia")]
+    starts = ("Priemerné zjasnenie", "Tá istá hviezda", "Ako pretiahnutie", "Ako sklon", "Ako natočenie")
     phase_figs = [f for f in figs if f.layout.title.text.startswith(starts)]
-    assert len(phase_figs) == 6
+    assert len(phase_figs) == 5
     for f in phase_figs:
         xs = np.concatenate([np.asarray(t.x, float) for t in f.data if t.x is not None])
         assert xs.min() < -0.45 and xs.max() > 0.45, f.layout.title.text

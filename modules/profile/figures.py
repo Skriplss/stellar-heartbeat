@@ -5,7 +5,6 @@ code, comments and Result keys stay in English like the rest of the project."""
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 
 from core import orbit, plotting, stats
 from modules.profile.analysis import mean_profile, model_curve
@@ -333,31 +332,6 @@ def param_slider(centers, med, fit, period, name, values=None):
                       xaxis_title=PHASE_LABEL, yaxis_title=SHAPE_LABEL)
     return _titles(fig, title, "Posuňte posuvník. Modré: náš profil; zelené: model, ostatné parametre ako v našom "
                                "fite (i pevne na katalógovej hodnote). Oboje škálované na vrchol = 1.", height=620)
-
-
-def orientation_grid(e, period, centers, med, tp=0.0, inclinations=(5.5, 30, 60, 90), omegas=(0, 45, 90, 135)):
-    """Grid of model shapes for several i and ω at our e (like Fig. 5 of Thompson et al. 2012).
-    Phase is counted from periastron: for a tilted orbit the brightness maximum is elsewhere.
-    The KOI-54 row (i = 5.5°, ω unknown: it does not matter there) is green; our profile, moved by the
-    fitted time of periastron tp (d), is drawn in its first panel."""
-    titles = [f"i = {sk(i, 'g')}°" + (" (KOI-54)" if i == inclinations[0] else "") + f", ω = {w}°"
-              for i in inclinations for w in omegas]
-    fig = make_subplots(rows=len(inclinations), cols=len(omegas), shared_xaxes=True, shared_yaxes=True,
-                        subplot_titles=titles, x_title="Orbitálna fáza (0 = periastrum)", y_title=SHAPE_LABEL,
-                        vertical_spacing=0.06)
-    grid = _model_grid()
-    for r, i in enumerate(inclinations, start=1):
-        for col, w in enumerate(omegas, start=1):
-            g = orbit.heartbeat_model(grid * period, period, 0.0, e, i, w, 1.0, 0.0)
-            color = plotting.COLORS["flare"] if r == 1 else CURVE
-            fig.add_trace(go.Scatter(x=grid, y=_scaled(g), mode="lines", showlegend=False,
-                                     line=dict(width=2, color=color)), row=r, col=col)
-    c, data = _data_scaled(centers, med)
-    fig.add_trace(go.Scatter(x=c - tp / period, y=data, mode="lines", name="KOI-54, Kepler", showlegend=False,
-                             line=dict(width=1, color=plotting.COLORS["Kepler"])), row=1, col=1)
-    return _titles(fig, f"Tvar zjasnenia pri rôznych sklonoch i a natočeniach ω dráhy (e = {sk(e, '.2f')})",
-                   "Horný rad: dráha takmer zhora, ako pri KOI-54: tvar nezávisí od ω (naše ω nepoznáme). "
-                   "Sklonené dráhy pridávajú poklesy. Modrá čiara: náš profil.", height=850)
 
 
 def orbit_sketch(e, a, r_star_mean, radii):
