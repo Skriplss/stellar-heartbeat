@@ -241,14 +241,12 @@ def numbers_table(shapes, fit, free, e_err, e_boot, e_sys, e_ripple, rp, rp_err)
     return pd.DataFrame(rows)
 
 
-def chi2_valley(e_values, chi2_fixed, chi2_free, e_fit, e_err, e_catalog, i_catalog):
+def chi2_valley(e_values, chi2_fixed, chi2_free, e_fit, e_err, i_catalog):
     """How sharply the light curve picks e: chi^2/nu of the best fit at each fixed e, with the tilt fixed at
     the catalog value and with the tilt free. Narrow valley = e measured; flat valley = e trades off with i.
-    The catalog e is a thin labelled line (the grey ±0.05 band was dropped at the user's request)."""
+    Only our fit is marked: the catalog band and then the catalog line were dropped at the user's request
+    (the catalog e is in the explain text)."""
     fig = go.Figure()
-    fig.add_vline(x=e_catalog, line=dict(width=1, color=MUTED))
-    fig.add_annotation(x=e_catalog, y=0, yref="paper", text=f"katalóg: e = {sk(e_catalog, 'g')}", showarrow=False,
-                       xanchor="left", yanchor="bottom", xshift=6, yshift=4, font=dict(color=MUTED))
     for y, name, color in [(chi2_fixed, f"sklon pevne {sk(i_catalog, 'g')}° (katalóg)", plotting.COLORS["flare"]),
                            (chi2_free, "sklon voľný", CURVE)]:
         fig.add_trace(go.Scatter(x=e_values, y=y, mode="lines+markers", name=name, line=dict(width=2, color=color),
@@ -257,7 +255,7 @@ def chi2_valley(e_values, chi2_fixed, chi2_free, e_fit, e_err, e_catalog, i_cata
     fig.add_vline(x=e_fit, line=dict(width=1.5, dash="dot", color=plotting.COLORS["flare"]))
     fig.add_annotation(x=e_fit, y=1, yref="paper", text=f"<b>náš fit: e = {sk(e_fit, '.2f')} ± {sk(e_err, '.2f')}</b>",
                        showarrow=False, xanchor="right", yanchor="top", xshift=-6, bgcolor=LABEL_BG,
-                       font=dict(color=LABEL_INK))                       # left of our line: the catalog is right
+                       font=dict(color=LABEL_INK))
     flat = e_values[chi2_free <= 1.05 * chi2_free.min()]        # within 5% of the best: as good as the best
     fig.update_layout(xaxis_title="excentricita e (pevná pri každom fite)",
                       yaxis_title="χ²/ν najlepšieho fitu (menej = lepšie)",

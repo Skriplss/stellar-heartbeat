@@ -399,13 +399,14 @@ def test_profile_is_thin_lines_with_brackets_and_no_residual_panel():
     assert not [t for t in prof.data if t.name == "dáta − model"] and "yaxis2" not in prof.layout
 
 
-def test_chi2_valley_has_no_grey_catalog_box():
-    # The user asked to drop the grey catalog band: the catalog e is a thin labelled line instead.
+def test_chi2_valley_marks_only_our_fit():
+    # The user asked to drop the grey catalog band and then the catalog line too: one vertical line, our fit.
     df, truth = synthetic(seed=0)
     res = analyze(df, {"period": P, "t0": truth["t0"]})
     valley = [f for f in res.figures if not isinstance(f, pd.DataFrame) and f.layout.title.text.startswith("Ako presne")][0]
     assert not [sh for sh in valley.layout.shapes if sh.type == "rect"]
-    assert any("katalóg" in a.text for a in valley.layout.annotations)
+    assert len([sh for sh in valley.layout.shapes if sh.type == "line"]) == 1
+    assert not any("katalóg: e" in a.text for a in valley.layout.annotations)
 
 
 def test_point_clouds_are_thinned_for_the_browser_but_keep_the_flares():

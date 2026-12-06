@@ -295,7 +295,7 @@ def _analyze(raw, ephemeris):
                                    n_fit=len(np.unique(np.round((kepler.time_bjd - t0) / period))),
                                    data_amp=shape["amplitude"]),
         table,
-        figures.chi2_valley(SCAN_E, chi2_fixed, chi2_free, fit["e"], e_err, catalog.ECC, catalog.INCL),
+        figures.chi2_valley(SCAN_E, chi2_fixed, chi2_free, fit["e"], e_err, catalog.INCL),
         figures.kepler_vs_tess(oc, om, orbit_tess, period, t0),
         figures.param_slider(oc, om, fit, period, "e"),
         figures.param_slider(oc, om, fit, period, "i"),
