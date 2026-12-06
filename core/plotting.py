@@ -30,10 +30,30 @@ pio.templates.default = "koi54"
 FLUX_LABEL = "Normalised flux (quiet level = 1)"
 TIME_LABEL = "Time, BJD − 2454833 (d)"
 PHASE_LABEL = "Orbital phase (0 = brightening maximum)"
+# Every visitor's browser downloads every figure. Point clouds go as float32 (half of float64; 7 digits: 0.1 ppm
+# of flux, ~20 s of time on the BJD − 2454833 axis). A periodogram line keeps at most MAX_LINE_POINTS points: the
+# highest point of each block, so no peak is lost (a screen is ~1500 pixels wide anyway).
+MAX_LINE_POINTS = 4000
+
+
+def _f32(values):
+    return np.asarray(values, dtype=np.float32)
+
+
+def peaks_only(x, y, n=MAX_LINE_POINTS):
+    """For the screen only: the highest point of every block of len(x) / n points; peaks stay where they are."""
+    x, y = np.asarray(x), np.asarray(y)
+    k = int(np.ceil(len(x) / n))
+    if k <= 1:
+        return x, y
+    pad = -len(x) % k                                  # fill the last block with -inf: never the highest
+    blocks = np.concatenate([y, np.full(pad, -np.inf)]).reshape(-1, k)
+    idx = np.arange(0, len(x) + pad, k) + np.argmax(blocks, axis=1)
+    return x[idx], y[idx]
 
 
 def _points(x, y, name, color, size=3):
-    return go.Scattergl(x=x, y=y, mode="markers", name=name,
+    return go.Scattergl(x=_f32(x), y=_f32(y), mode="markers", name=name,
                         marker=dict(size=size, color=color), hovertemplate="%{x:.4f}, %{y:.5f}")
 
 
@@ -65,7 +85,8 @@ def periodogram(freq, power, harmonics=None, f_orb=None, in_harmonics=False, tit
     """Periodogram. harmonics = list of n: dashed lines at n * f_orb, labelled n.
     in_harmonics=True puts f / f_orb on the x axis (then the lines sit on integers)."""
     x = np.asarray(freq) / f_orb if in_harmonics else np.asarray(freq)
-    fig = go.Figure(go.Scatter(x=x, y=power, mode="lines", name="power",
+    x, y = peaks_only(x, np.asarray(power, dtype=float))
+    fig = go.Figure(go.Scatter(x=_f32(x), y=_f32(y), mode="lines", name="power",
                                line=dict(width=1.5, color=COLORS["Kepler"])))
     if harmonics is not None and f_orb is not None:
         for n in harmonics:
