@@ -2,7 +2,7 @@
 //
 // figures: tried in order. A figure is chosen by its exact `id` first, then by keywords in its title
 // (case-insensitive, any keyword matches). If nothing matches, the first unused figures of the module are shown.
-// checks: a regex on the check name; checks no act claims are shown in the last act of that module.
+// summary: the closing screen's answer to the question ({key} = a number) and the checks shown beside it, [regex on the check name, short label].
 // numbers: keys from modules[...].numbers; `hero` is the big figure, `err` its uncertainty.
 // figure `text`: the two paragraphs beside the chart ("Čo vidíme" / "Čo z toho plynie"). `{key}` is replaced by that
 // number of the module, formatted like the facts; a sentence whose number is missing is left out. No `text` = the
@@ -262,8 +262,7 @@ export const ACTS = [
     question: 'Je tu perióda?', title: ['Periodicita', 'Jeden úder každých 41,8 dňa'],
     hero: { key: 'period', err: 'period_err' },
     numbers: ['t0', 'period_periodogram', 'n_brightenings', 'tess_oc_median'],
-    checks: /period/i,
-    explain: true,
+    summary: { text: 'Áno. Zjasnenie sa opakuje každých 41,8 dňa a za 15 rokov (Kepler aj TESS) sa perióda nezmenila.', checks: [[/^period$/i, 'P']] },
     figures: [
       { id: 'period-4', help: H.oc, keywords: ['o − c', 'o-c', 'observed − computed'], text: {
         see: 'Pre každé zjasnenie rozdiel O − C medzi nameraným časom maxima (O, observed) a časom, ktorý predpovedá lineárna efemerida t₀ + n·P (C, computed), v hodinách; n je poradové číslo obehu. Modré body sú Kepler (2009–2013), oranžové TESS (2019–2024).',
@@ -280,15 +279,14 @@ export const ACTS = [
     question: 'O koľko sa zjasní?', title: ['Amplitúda', 'Sedem tisícin jasnosti'],
     hero: { key: 'amplitude', err: 'amplitude_scatter', errLabel: 'rozptyl medzi jednotlivými údermi' },
     numbers: ['amplitude_kepler', 'amplitude_tess', 'amplitude_scatter'],
-    checks: /amplitude|bright/i,
-    explain: false,
+    summary: { text: 'O {amplitude} počas približne jedného dňa; zvyšok obehu je jasnosť takmer konštantná.', checks: [[/amplitude/i, 'A']] },
     figures: [
       { id: 'period-6', help: H.overlay, keywords: ['before the filters'], toggle: { group: 'overlay', label: 'Pred filtrami' }, text: {
-        see: 'Celý obeh, fáza od −0,5 do 0,5 (1 = celý obeh, 41,8 dňa; 0 = maximum zjasnenia): všetky obehy cez seba, PRED akýmkoľvek čistením, surový tok SAP presne tak, ako je v súboroch. Číslo v legende je počet obehov.',
+        see: 'Celý obeh, fáza od −0,5 do 0,5 (1 = celý obeh, 41,8 dňa; 0 = maximum zjasnenia): všetky obehy cez seba, PRED akýmkoľvek čistením, surový tok SAP presne tak, ako je v súboroch.',
         how: 'Vynechané sú len prázdne body (NaN), ktoré sa nedajú nakresliť; každý obeh je vydelený mediánom svojej pokojovej časti (0,2 ≤ |fáza| ≤ 0,4), aby všetky ležali pri nule. Bez masky kvality NASA, bez odstránenia odľahlých bodov, bez korekcie driftu: skoky medzi kvartálmi a sektormi aj pomalý drift prístroja zostávajú. Medzery v pásoch sú skutočné medzery v dátach: Kepler má 53 prerušení dlhších ako 0,5 dňa (mesačný prenos dát na Zem, otočenie medzi kvartálmi, bezpečnostný režim; najdlhšie 15,8 dňa), spolu 7,5 % času; kvartály Q0, Q1 a Q17 trvajú len 10, 34 a 32 dní. Obeh (41,8 dňa) na hranici kvartálov sa rozdelí na dva kusy s rôznou úrovňou. Sektor TESS trvá 26–28 dní, menej ako obeh, takže každý oranžový pás pokrýva najviac dve tretiny obehu. Body sú pre prehľadnosť zriedené (každý k-ty), preto pásy vyzerajú bodkovane.',
         means: 'Zjasnenie pri fáze 0 je viditeľné už v surových dátach, ale obehy sa rozpadajú na pásy posunuté o 1–5 %: hviezda dopadá každý kvartál na iný čip CCD a úroveň surového toku SAP medzi kvartálmi skáče (napríklad Q3 o 5,9 % nad mediánom, Q17 o 3,4 % pod ním), čo je 3- až 7-krát viac ako samotné zjasnenie (0,7 %). Preto sa žiadne číslo neberie z tohto grafu; porovnajte ho s ďalším grafom po filtroch.' } },
       { id: 'period-5', help: H.overlay, keywords: ['after the filters', 'overlaid'], toggle: { group: 'overlay', label: 'Po filtroch' }, text: {
-        see: 'Tie isté obehy PO filtroch, celý obeh od −0,5 do 0,5 fázy: Kepler (modré) a TESS (oranžové), číslo v legende je počet obehov. Os y je jasnosť nad pokojovou úrovňou v percentách.',
+        see: 'Tie isté obehy PO filtroch, celý obeh od −0,5 do 0,5 fázy: Kepler (modré) a TESS (oranžové). Os y je jasnosť nad pokojovou úrovňou v percentách.',
         how: 'Filtre F1–F4 modulu profilu: prázdne body, body so zlým príznakom kvality NASA, každý kvartál a sektor normovaný na svoju pokojovú úroveň, odľahlé jednotlivé body. Potom je každý obeh v rámci jedného kvartálu či sektora vydelený parabolou fitovanou na jeho pokojové body (|fáza| ≥ 0,1, zjasnenie maskované), ako vo Welsh et al. 2011; úsek s príliš málo pokojovými bodmi sa vynechá. Graf je len ukážkou celého obehu; amplitúda v tejto časti sa meria inak: výška vrcholu paraboly (±0,4 d) nad mediánom pokojovej časti 0,2–0,4 fázy, na toku po odstránení driftu polynómom (core/data.py).',
         means: 'Celé zjasnenie sa zmestí do ±0,1 fázy (±4 dni, pätina obehu; na okraji je model pod 1 % výšky vrcholu), väčšina do ±0,05 fázy; zvyšných 33 dní je hviezda v pokoji. Zjasnenia sa prekrývajú: tvar a výška sa od obehu k obehu takmer nemenia, amplitúda {amplitude_kepler}, rozptyl medzi zjasneniami {amplitude_scatter}. Vrchol TESS je nižší, {amplitude_tess}, hoci obe misie spracúvame rovnako zo surového toku SAP a svetlo susedných hviezd vo väčších pixeloch TESS uberá len 1–2 %; pravdepodobná príčina je červenšie pásmo TESS (600–1000 nm), kde jas horúcej hviezdy relatívne slabšie reaguje na zmenu teploty (samostatne sme ju neoverovali). Pravidelné vlnenie mimo maxima, približne 90 vĺn za obeh (v Kepleri ho vidno ako zhrubnutie pásu), je 90. a 91. harmonická orbitálnej frekvencie: slapové oscilácie z časti 04.' } },
       { id: 'period-1', help: H.lc, keywords: ['light curve with'], text: {
@@ -301,8 +299,7 @@ export const ACTS = [
     question: 'Ako vyzerá úder a prečo?', title: ['Profil', 'Tvar prezrádza dráhu'],
     hero: { key: 'e' },
     numbers: ['i', 'omega', 'fwhm', 'rise_time', 'decay_time', 'asymmetry', 'periastron_distance_rstar'],
-    checks: /.*/,
-    explain: true,
+    summary: { text: 'Krátky, takmer symetrický pulz ako na EKG: slapy a ožiarenie v periastre. Z jeho tvaru e = {e}; sklon svetelná krivka len ohraničuje.', checks: [[/^excentricita/i, 'e'], [/^sklon i/i, 'i']] },
     figures: [
       { id: 'profile-3', help: H.profile, keywords: ['priemerné zjasnenie', 'average'], text: {
         see: 'Celý obeh, fáza od −0,5 do 0,5 (1 = 41,8 dňa, 0 = maximum): merania Keplera zo všetkých obehov poskladané cez seba (modré body, každé 6.), ich medián v 1001 intervaloch na obeh, teda po približne 1 h (zelená), a fit slapového modelu Kumar et al. (1995) so sklonom pevne 5,5° (biela čiara).',
@@ -319,8 +316,7 @@ export const ACTS = [
     question: 'A to zvonenie?', title: ['Slapy', 'Hviezdy, ktoré zvonia do rytmu'],
     hero: { key: 'f1_harmonic' },
     numbers: ['f2_harmonic', 'f1', 'f2', 'beat_period', 'beat_amplitude', 'n_modes', 'n_harmonic'],
-    checks: /.*/,
-    explain: true,
+    summary: { text: 'Hviezdy kmitajú presne na 90. a 91. násobku orbitálnej frekvencie: oscilácie budia slapy. Ich zázneje majú rozkmit {beat_amplitude}.', checks: [[/^f1/i, 'f1'], [/^f2/i, 'f2']] },
     figures: [
       { id: 'tides-1', help: H.spectrum, keywords: ['oscillations after removing', 'amplitude spectrum'], text: {
         see: 'Amplitúdové spektrum po odčítaní modelu zjasnenia, frekvencia v násobkoch orbitálnej frekvencie.',

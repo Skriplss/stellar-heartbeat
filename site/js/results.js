@@ -2,11 +2,10 @@
 import { ACTS, LABELS, DIGITS, NOTES, CHECK_NOTES } from './config.js';
 import { renderFigure } from './charts.js';
 import { display, fmt, decimalsFor, isShortUnit, sigfig, trimZeros } from './format.js';
-import { tr, explainSk } from './sk.js';
+import { tr } from './sk.js';
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const trim = trimZeros;   // 41,80500 -> 41,805
-const EN = /\b(the|and|of|with|we)\b/i;   // text the translation layer did not cover keeps lang="en" for screen readers
 
 function pickFigures(mod, specs, used) {
   const figs = (mod.figures || []).filter(f => !used.has(f.id));
@@ -154,61 +153,48 @@ function heroFigure(act, nums) {
   return box;
 }
 
-function checkRow(c) {
+// one check in the closing summary: our value and the catalog's. A quantity the light curve only bounds
+// (CHECK_NOTES with a range) shows our range instead, and passes when the catalog value lies in it.
+function checkChip(c, label) {
+  const note = CHECK_NOTES.find(([re]) => re.test(c.name)), range = note?.[3]?.range;
   const ours = display(c.ours, c.unit), cat = display(c.catalog, c.unit);
-  let sig = Math.min(8, Math.max(4, Math.ceil(-Math.log10(c.rel_diff || 1e-8)) + 1));
-  if (/^period$/i.test(c.name)) sig = 8;                                   // the period always as 41,804873   // enough digits to see the difference
-  const note = CHECK_NOTES.find(([re]) => re.test(c.name));
-  const range = note?.[3]?.range;   // a quantity the light curve only bounds: shown as our range, the catalog checked against it
-  if (range) return rangeRow(c, note, range, note[3].unit);
-  const li = h('li', 'check ' + (c.ok ? 'is-ok' : 'is-bad'));
-  const st = h('span', 'check__st'); st.append(h('i', null, c.ok ? '✓' : '✗'), document.createTextNode(c.ok ? ' zhoda' : ' nezhoda'));
-  li.append(st, h('span', 'check__name', tr(c.name)));
-  const cmp = h('span', 'check__cmp');
-  const withUnit = (s, u) => (u === '°' ? s + u : `${s} ${u}`.trim());
-  // catalog values are short literals (41.805, 0.7): show them as published, not rounded to `sig`
-  cmp.append(h('b', null, withUnit(trim(sigfig(ours.value, sig)), ours.unit)), document.createTextNode(' náš  ·  '),
-    h('b', null, withUnit(trim(sigfig(cat.value, 10)), cat.unit)), document.createTextNode(' katalóg'));
-  li.append(cmp);
-  li.append(h('span', 'check__tol', `odchýlka ${trim(sigfig(c.rel_diff * 100, 2))} %, povolené ±${trim(sigfig(c.tolerance * 100, 2))} %`));
-  if (c.source) li.append(h('span', 'check__src', tr(c.source)));
-  if (note) li.append(h('span', 'check__note', note[1]));
-  if (note?.[2]) { li.classList.add('check--help'); li.append(helpButton(tr(c.name), note[2])); }
+  const u = s => (ours.unit === '°' ? s + '°' : `${s} ${ours.unit}`.trim());
+  const sig = /^period$/i.test(c.name) ? 8 : Math.min(8, Math.max(4, Math.ceil(-Math.log10(c.rel_diff || 1e-8)) + 1));   // enough digits to see the difference
+  const ok = range ? c.catalog >= range[0] && c.catalog <= range[1] : c.ok;
+  const li = h('li', 'sum-check ' + (ok ? 'is-ok' : 'is-bad'));
+  const st = h('span', 'sum-check__st', ok ? '✓' : '✗'); st.setAttribute('role', 'img'); st.setAttribute('aria-label', ok ? 'zhoda s katalógom' : 'nezhoda s katalógom');
+  li.append(st, h('span', 'sum-check__k', label), h('b', null, range ? `${range[0]}–${u(range[1])}` : u(trim(sigfig(ours.value, sig)))),
+    h('span', 'sum-check__cat', `katalóg ${u(trim(sigfig(cat.value, 10)))}`));   // catalog values are short literals: as published
+  if (note?.[2]) li.append(helpButton(tr(c.name), note[2]));
   return li;
 }
 
-function rangeRow(c, note, [lo, hi], u) {
-  const inside = c.catalog >= lo && c.catalog <= hi;
-  const li = h('li', 'check check--help ' + (inside ? 'is-ok' : 'is-bad'));
-  const st = h('span', 'check__st'); st.append(h('i', null, inside ? '✓' : '✗'), document.createTextNode(inside ? ' v rozsahu' : ' mimo rozsahu'));
-  const name = tr(c.name).replace(/\s*\(voľné i\)/, '');
-  const cmp = h('span', 'check__cmp');
-  cmp.append(h('b', null, `${lo}${u} – ${hi}${u}`), document.createTextNode(' náš rozsah  ·  '),
-    h('b', null, `${trim(sigfig(c.catalog, 10))}${u}`), document.createTextNode(' katalóg'));
-  li.append(st, h('span', 'check__name', name), cmp);
-  if (c.source) li.append(h('span', 'check__src', tr(c.source)));
-  li.append(h('span', 'check__note', note[1]), helpButton(name, note[2]));
-  return li;
+// the closing screen before the practical part: the four questions, each with its short answer and its checks
+function summaryBlock(data) {
+  const block = h('section', 'act__block summary'); block.id = 'zhrnutie'; block.setAttribute('aria-labelledby', 'summary-t');
+  const t = h('h3', 'summary__t', 'Naše štyri otázky'); t.id = 'summary-t';
+  const ol = h('ol', 'summary__list');
+  ACTS.forEach(act => {
+    const mod = data.modules?.[act.module], ok = mod?.status === 'ok';
+    const li = h('li', 'summary__row'), q = h('a', 'summary__q'); q.href = '#act-' + act.id;
+    q.append(h('span', 'summary__n', act.n), h('span', null, act.question));
+    li.append(q, h('p', 'summary__a', ok ? fillText(act.summary.text, mod.numbers || {}, act) : `Modul ${act.module} nevrátil výsledok.`));
+    const ul = h('ul', 'summary__checks');
+    if (ok) act.summary.checks.forEach(([re, label]) => { const c = (mod.checks || []).find(c => re.test(c.name)); if (c) ul.append(checkChip(c, label)); });
+    if (ul.childElementCount) li.append(ul);
+    ol.append(li);
+  });
+  block.append(h('p', 'kicker', 'Zhrnutie'), t, ol);
+  return block;
 }
 
-export function renderResults(root, data, sample = false) {
-  const used = {}, claimed = {};
-  // checks: each act claims the ones matching its regex; leftovers go to the module's last act
-  ACTS.forEach(a => {
-    const mod = data.modules?.[a.module]; if (!mod) return;
-    claimed[a.module] ??= new Set();
-    a._checks = (mod.checks || []).filter(c => !claimed[a.module].has(c) && a.checks.test(c.name));
-    a._checks.forEach(c => claimed[a.module].add(c));
-  });
-  ACTS.forEach((a, i) => {
-    const last = ACTS.findLastIndex(b => b.module === a.module) === i;
-    if (last) (data.modules?.[a.module]?.checks || []).forEach(c => { if (!claimed[a.module].has(c)) a._checks.push(c); });
-  });
+export function renderResults(root, data) {
+  const used = {};
 
-  // the question list next to the results heading: one link per act; acts past the presenter's three are "navyše"
-  document.getElementById('toc')?.replaceChildren(...ACTS.map((act, i) => {
+  // the question list next to the results heading: one link per act
+  document.getElementById('toc')?.replaceChildren(...ACTS.map(act => {
     const a = h('a'); a.href = '#act-' + act.id;
-    a.append(h('span', 'toc__n', act.n), h('span', 'toc__q', act.question), h('span', 'toc__t', i < 3 ? act.title[0] : act.title[0] + ' · navyše'));
+    a.append(h('span', 'toc__n', act.n), h('span', 'toc__q', act.question), h('span', 'toc__t', act.title[0]));
     const li = h('li'); li.append(a); return li;
   }));
 
@@ -241,22 +227,9 @@ export function renderResults(root, data, sample = false) {
       if (g && last && last[0].spec?.toggle?.group === g) last.push(p); else groups.push([p]);
     }
     groups.forEach((g, j) => sec.append(figureBlock(act, g, nums, j % 2 === 1)));
-    const notes = h('div', 'act__notes');
-    if (act._checks?.length) {
-      const box = h('div', 'act__checks'), ul = h('ul', 'checks');
-      act._checks.forEach(c => ul.append(checkRow(c)));
-      box.append(h('p', 'kicker checks__k', 'Naše hodnoty a katalóg'), ul); notes.append(box);
-    }
-    const text = act.explain ? explainSk(act.module, mod, sample) : '';
-    if (text) {
-      const ex = h('blockquote', 'explain', text);
-      if (EN.test(text)) ex.lang = 'en';
-      notes.append(ex);
-    }
-    // last screen of the act: our values against the catalog and the read-aloud text (may be taller than the screen)
-    if (notes.childElementCount) { const end = h('div', 'act__block act__end'); end.append(notes); sec.append(end); }
     root.append(sec);
   });
+  root.append(summaryBlock(data));
 
   // charts slide in from their side as they enter the viewport
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); } }),

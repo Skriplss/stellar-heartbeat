@@ -1,5 +1,5 @@
 // Stop-to-stop scrolling for mouse wheel and keyboard: one gesture glides to the next stop (hero, each story card,
-// results head, each screen of an act: intro, one per chart, checks; end of page). CSS scroll snap is not used for
+// results head, each screen of an act: intro, one per chart; the closing summary; end of page). CSS scroll snap is not used for
 // this because Chrome snaps a single wheel notch back to where it started; touch screens get CSS snap instead
 // (css/base.css), which handles flicks well.
 // A stop taller than the screen scrolls normally inside; the glide starts once its edge is reached.

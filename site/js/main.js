@@ -62,15 +62,15 @@ async function main() {
   const { data, sample } = loaded;
   if (sample) $('sample-banner').hidden = false;
   footer(data, sample);
-  try { renderResults($('acts'), data, sample); } catch (err) { console.error('results failed', err); }
+  try { renderResults($('acts'), data); } catch (err) { console.error('results failed', err); }
   // sound: off until clicked; the HUD toggle follows the story, the tides act gets its own small player
   let sound = null;
   if (window.AudioContext && data.scene?.lc?.t?.length) {
     sound = createSound(data.scene);
     mountHudSound($('sound'), sound, data.scene.period_d);
-    // the player sits with the spectrum of the tidal oscillations, the 90th and 91st harmonics (act 04), else at the end of the act
+    // the player sits with the spectrum of the tidal oscillations, the 90th and 91st harmonics (act 04)
     const spectrum = [...document.querySelectorAll('#act-tides .fig-block')].find(b => /kmity|oscillations/i.test(b.querySelector('.chart__title')?.textContent || ''));
-    const host = spectrum?.querySelector('.fig-block__text > :last-child') || document.querySelector('#act-tides .act__notes');   // the player is placed right after it
+    const host = spectrum?.querySelector('.fig-block__text > :last-child');   // the player is placed right after it
     if (host) mountTidesPlayer(host, sound, data.scene.period_d);
   }
   initSnap([...document.querySelectorAll('.steps .step, .results__head, .act__block, .outro')]);

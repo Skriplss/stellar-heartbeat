@@ -1,6 +1,6 @@
 // Slovak for the strings the period and tides modules send in English (the profile module already sends Slovak).
 // The data file is never edited: we translate at display time, and anything unknown is shown as it came.
-import { sk, fixed, sigfig, trimZeros } from './format.js';
+import { sk } from './format.js';
 
 // Exact strings: figure titles, axis titles, trace names, mark labels, check names and sources, unit notes, table cells.
 const EXACT = {
@@ -70,6 +70,7 @@ const PATTERNS = [
   [/^All orbits overlaid, AFTER the filters \(F1–F4 of module profile \+ parabola per orbit\)$/, () => 'Všetky obehy cez seba, PO filtroch (F1–F4 modulu profilu + parabola na každý obeh)'],
   [/^All orbits overlaid, BEFORE the filters: raw SAP as in the files$/, () => 'Všetky obehy cez seba, PRED filtrami: surový tok SAP, ako je v súboroch'],
   [/^All brightenings overlaid: (.+)$/, m => `Všetky zjasnenia cez seba: ${m[1].replace(' vs ', ' a ')}`],
+  [/^(Kepler|TESS) (\d{4}–\d{4}) \(\d+\)$/, m => `${m[1]} ${m[2]}`],   // legend of the overlaid orbits: no orbit count
   [/^SAMPLE · (.*)$/, m => `UKÁŽKA · ${tr(m[1])}`],
 ];
 const years = n => (n === 1 ? 'rok' : n >= 2 && n <= 4 ? 'roky' : 'rokov');
@@ -80,84 +81,4 @@ export function tr(s) {
   if (s in EXACT) return EXACT[s];
   for (const [re, f] of PATTERNS) { const m = s.match(re); if (m) return f(m); }
   return s;
-}
-
-// ---- explain texts: Slovak templates filled from the numbers, so they stay right when the data are rebuilt ----
-const num = (n, k) => n?.[k]?.value;
-const pct = (v, d = 2) => fixed(v * 100, d);
-const grab = (text, re) => (text || '').match(re);   // numbers that exist only in the English sentence
-
-function periodExplain(mod) {
-  const n = mod.numbers || {}, P = num(n, 'period'), err = num(n, 'period_err');
-  if (!Number.isFinite(P)) return null;
-  const check = (mod.checks || []).find(c => /^period$/i.test(c.name));
-  const nB = num(n, 'n_brightenings'), Pp = num(n, 'period_periodogram'), A = num(n, 'amplitude_kepler') ?? num(n, 'amplitude');
-  const sc = num(n, 'amplitude_scatter'), At = num(n, 'amplitude_tess');
-  const dec = err > 0 ? Math.max(0, 1 - Math.floor(Math.log10(err))) : 3;   // two digits of the error: 41,804873 ± 0,000061
-  const out = [`Hviezda sa zjasní každých ${fixed(P, 1)} dňa, práve keď sú si jej dve zložky najbližšie.`];
-  out.push('Meriame ju ďalekohľadom Kepler (2009–2013), ktorý ju sledoval štyri roky takmer bez prestávok; TESS ju vidí len v úsekoch po približne 27 dní a v červenšom svetle, preto ho používame len na porovnanie s dneškom.');
-  out.push(`${nB ? `Zmerali sme časy ${nB} ${plural(nB, 'zjasnenia', 'zjasnení', 'zjasnení')} z Keplera a dostali` : 'Dostali sme'} periódu ${fixed(P, dec)}${err ? ` ± ${fixed(err, dec)}` : ''} dňa${check ? `; katalóg uvádza ${trimZeros(sigfig(check.catalog, 6))}` : ''}.`);
-  if (Number.isFinite(Pp)) out.push(`Druhá metóda, periodogram (ktoré opakujúce sa frekvencie sú v dátach), dáva ${fixed(Pp, 2)} dňa.`);
-  if (Number.isFinite(A)) out.push(`Počas zjasnenia je hviezda v dátach vesmírneho ďalekohľadu Kepler jasnejšia o ${pct(A)} %${Number.isFinite(sc) ? ` a typický rozdiel medzi dvoma po sebe idúcimi zjasneniami je ${pct(sc)} %` : ''}.`);
-  const nT = num(n, 'n_brightenings_tess'), oc = num(n, 'tess_oc_median'), pe = num(n, 'tess_prediction_err');
-  if (Number.isFinite(oc)) {   // newer module: TESS is a check of the Kepler prediction
-    out.push(`TESS zachytil v rokoch 2019–2024 ${nT ?? ''} ${plural(nT, 'zjasnenie', 'zjasnenia', 'zjasnení')}: v mediáne prišli ${fixed(Math.abs(oc), 2)} h ${oc < 0 ? 'pred časom' : 'po čase'}, ktorý predpovedá naša perióda`
-      + (Number.isFinite(pe) ? ` (neistota predpovede je ${fixed(pe, 2)} h)` : '') + ', takže perióda sa nezmenila'
-      + (Number.isFinite(At) ? `; ich maximum je nižšie, ${pct(At)} %, pravdepodobne preto, že TESS meria v červenšom pásme, kde jasnosť horúcej hviezdy reaguje na zmenu teploty slabšie (spracovanie dát je pre obe misie rovnaké).` : '.'));
-  } else if (Number.isFinite(At)) {
-    const m = grab(mod.explain, /\((\d+) brightenings, from ([\d.]+)% to ([\d.]+)%\)/);
-    out.push(`TESS, neskorší vesmírny ďalekohľad, ktorý vidí červenšie svetlo, ukazuje ${pct(At)} %`
-      + (m ? ` (${m[1]} ${plural(+m[1], 'zjasnenie', 'zjasnenia', 'zjasnení')}, od ${sk(m[2])} % do ${sk(m[3])} %)` : '')
-      + ': časť rozdielu spôsobuje spracovanie dát a časť môže byť skutočná, lebo ohrev mení červené svetlo menej ako modré, to je však len hypotéza.');
-  }
-  return out.join(' ');
-}
-
-function tidesExplain(mod) {
-  const n = mod.numbers || {}, f1 = num(n, 'f1'), f2 = num(n, 'f2'), bp = num(n, 'beat_period'), ba = num(n, 'beat_amplitude') * (n.beat_amplitude?.unit === 'fraction' ? 100 : 1);   // % either way
-  if (!Number.isFinite(f1)) return null;
-  const cat = name => (mod.checks || []).find(c => c.name.startsWith(name))?.catalog;
-  const pCheck = (mod.checks || []).find(c => /^beat period/i.test(c.name));
-  const out = [`Medzi zjasneniami obe hviezdy kmitajú s periódou približne ${fixed(24 / f1, 1)} hodiny.`];
-  // the counts shown in the act (n_modes, n_harmonic) use S/N >= 7; the English text counts every peak, so say both
-  const nm = num(n, 'n_modes'), nh = num(n, 'n_harmonic');
-  const found = grab(mod.explain, /We found (\d+) oscillations[^;]*; (\d+) of them/);   // older module text only; the newer one counts S/N >= 7 like n_modes
-  if (Number.isFinite(nm)) out.push(`Našli sme ${nm} ${plural(nm, 'kmit', 'kmity', 'kmitov')} s frekvenciou nad 30-násobkom orbitálnej a s pomerom signálu k šumu S/N ≥ 7 (vrchol aspoň 7-krát vyšší ako šum)`
-    + (Number.isFinite(nh) ? `; ${nh} z nich leží presne na celočíselných násobkoch orbitálnej frekvencie, tak presne, ako to dokážu rozlíšiť štyri roky dát z Keplera` : '')
-    + (found ? ` (ak započítame aj slabšie vrcholy, je ich ${found[1]}, z toho ${found[2]} presných)` : '')
-    + ': slapy pri každom tesnom prelete rozozvučia hviezdy, ako keď udrieme do zvona.');
-  const cmp = grab(mod.explain, /that is (\d+) \(catalog about (\d+)\)/);
-  if (cmp) out.push(`Pri citlivosti katalógu, ktorý mal 322 dní dát, je to ${cmp[1]} (katalóg približne ${cmp[2]}); ostatné boli vtedy pod úrovňou šumu.`);
-  const amp = grab(mod.explain, /(\d+) and (\d+) ppm/);
-  if (Number.isFinite(f2)) out.push(`Dva najsilnejšie sú 90. a 91. násobok, ${sk(f1.toFixed(5))} a ${sk(f2.toFixed(5))} cyklu za deň`
-    + (cat('f1') ? ` (katalóg ${trimZeros(sigfig(cat('f1'), 6))} a ${trimZeros(sigfig(cat('f2'), 6))})` : '')
-    + (amp ? `, s amplitúdou ${amp[1]} a ${amp[2]} ppm (milióntin jasnosti)` : '') + '.');
-  if (Number.isFinite(bp)) {
-    const loud = grab(mod.explain, /loudest (on average )?([\d.]+) days (before|after) closest approach/);
-    out.push(`Spolu vytvárajú zázneje (striedavo sa dostávajú do fázy a z fázy) s periódou ${fixed(bp, 2)} dňa`
-      + (pCheck ? `, čo je orbitálna perióda s presnosťou ${trimZeros(sigfig(pCheck.rel_diff * 100, 1))} %` : '')
-      + (Number.isFinite(ba) ? `, a s celkovým rozkmitom ${fixed(ba, 2)} % (katalóg približne 0,1 %)` : '')
-      + (loud ? `, najsilnejšie ${loud[1] ? 'v priemere ' : ''}${sk(loud[2])} dňa ${loud[3] === 'before' ? 'pred najtesnejším priblížením' : 'po najtesnejšom priblížení'}` : '') + '.');
-  }
-  const tess = grab(mod.explain, /One TESS sector lasts only (\d+) days/);
-  if (tess) out.push(`Jeden sektor TESS trvá iba ${tess[1]} dní, menej ako jeden obeh, preto tam oba vrcholy splynú do jedného: objav si vyžadoval roky pozorovaní Keplera.`);
-  if (/Warning: the two strongest oscillations are not two neighbouring/.test(mod.explain || ''))
-    out.push('Pozor: dva najsilnejšie kmity nie sú dve susedné presné harmonické; treba skontrolovať periódu a dáta.');
-  if (/Warning: no Kepler data/.test(mod.explain || ''))
-    out.push('Pozor: chýbajú dáta z Keplera, sú len z TESS, ktorého sektory sú príliš krátke na oddelenie 90. a 91. harmonickej.');
-  return out.join(' ');
-}
-
-const plural = (n, one, few, many) => (n === 1 ? one : n >= 2 && n <= 4 ? few : many);
-
-/** Slovak explain text for a module; the profile module is already Slovak. Falls back to the original. */
-export function explainSk(name, mod, sample) {
-  if (sample) return 'Ukážkový text: skutočné vysvetlenie sa zobrazí, keď zostavíte data/koi54.json.';
-  try {
-    const t = name === 'period' ? periodExplain(mod) : name === 'tides' ? tidesExplain(mod) : null;
-    return t || mod.explain;
-  } catch (err) {
-    console.warn('explain template failed, showing the original', err);
-    return mod.explain;
-  }
 }

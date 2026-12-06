@@ -21,7 +21,10 @@ export function teffColor(T) {
 
 export function createScene3D(container, sc, { reduced = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  // render resolution adapts to the GPU: start at the screen's own (at most 1.5), step down while frames are slow
+  const maxDpr = Math.min(devicePixelRatio, 1.5), minDpr = 0.6;
+  let dpr = maxDpr;
+  renderer.setPixelRatio(dpr);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.85;
   container.append(renderer.domElement);
@@ -94,13 +97,30 @@ export function createScene3D(container, sc, { reduced = false } = {}) {
   let W = 1, H = 1;
   function resize() {
     W = container.clientWidth || innerWidth; H = container.clientHeight || innerHeight;
+    renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr);
     renderer.setSize(W, H, false); composer.setSize(W, H);
     camera.aspect = W / H; camera.updateProjectionMatrix();
   }
   resize();
 
+  // frame-time watch, judged every 40 frames or every second: an average above 22 ms (< 45 fps) lowers the
+  // resolution by 15 % (above 50 ms straight to the minimum); five rounds at the display rate (under 18 ms) raise it again.
+  // Gaps over 1.5 s (the loop paused off screen, a tab switch) are not frames and are skipped.
+  let lastT = 0, sum = 0, n = 0, fast = 0;
+  function adapt() {
+    const now = performance.now(), dt = now - lastT; lastT = now;
+    if (dt <= 0 || dt > 1500) return;
+    sum += dt; n++;
+    if (n < 40 && sum < 1000) return;
+    const avg = sum / n; sum = 0; n = 0;
+    if (avg > 50 && dpr > minDpr) { dpr = minDpr; fast = 0; resize(); }
+    else if (avg > 22 && dpr > minDpr) { dpr = Math.max(minDpr, dpr * 0.85); fast = 0; resize(); }
+    else if (avg < 18 && dpr < maxDpr && ++fast >= 5) { dpr = Math.min(maxDpr, dpr / 0.85); fast = 0; resize(); }
+  }
+
   const dir = new THREE.Vector3(), XA = new THREE.Vector3(1, 0, 0), tmp = new THREE.Vector3();
   function render(st) {
+    adapt();
     const p = st.pos.map(([x, y]) => new THREE.Vector3(x, y, 0));
     stars.forEach((s, j) => {
       const other = sc.bodies[1 - j];
