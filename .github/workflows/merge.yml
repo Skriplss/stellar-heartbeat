@@ -30,7 +30,7 @@ jobs:
   merge:
     needs: gitleaks
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120   # the module tests fit real models: tens of minutes
     concurrency:
       group: merge-into-main   # one merge at a time; a queued one starts from the main the previous one pushed
       cancel-in-progress: false
