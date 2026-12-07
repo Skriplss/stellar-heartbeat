@@ -34,7 +34,7 @@
 
 /* the footer lost its "Celá analýza" column to this section: three columns instead of four */
 @media (min-width: 981px) {
-  .footer__grid { grid-template-columns: 2fr 1.4fr 1.2fr; }
+  .footer__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }   /* equal columns */
 }
 .team li { margin-bottom: var(--sp-1); }
 .team__role { display: block; font: 400 12px/1.5 var(--mono); letter-spacing: .02em; color: var(--ink-3); }

@@ -96,7 +96,7 @@ code, pre { font-family: var(--mono); font-size: .82em; }
 .footer__grid {
   display: grid; gap: var(--sp-7) var(--sp-8);
   grid-template-columns: 2fr 1.4fr 1fr 1.2fr;
-  max-width: 1480px;
+  max-width: 1560px; margin: 0 auto;   /* same column as .outro__inner above */
 }
 .footer b { color: var(--ink); }
 .cmd {
